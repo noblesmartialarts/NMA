@@ -85,13 +85,19 @@ async function guardiansFor(email, iat) {
 }
 
 // ── Email (sign-in codes): Gmail via the CRM's stored connection, else Resend ──
+let _gTok = null;
 async function sendEmail(to, subject, text, replyTo) {
   const rt = replyTo && validEmail(normEmail(replyTo)) ? normEmail(replyTo) : '';
   if (G.clientSecret()) {
     try {
       const sec = await G.getSecret();
       if (sec && sec.refresh_token) {
-        const t = await G.tokenRequest({ refresh_token: sec.refresh_token, grant_type: 'refresh_token' });
+        // Reuse one access token per run instead of refreshing for every email (was ~1s per send).
+        if (!_gTok || _gTok.exp < Date.now()) {
+          const tr = await G.tokenRequest({ refresh_token: sec.refresh_token, grant_type: 'refresh_token' });
+          _gTok = tr.ok ? { ok: true, data: tr.data, exp: Date.now() + 45 * 60e3 } : null;
+        }
+        const t = _gTok || { ok: false };
         if (t.ok) {
           const subj = /[^\x00-\x7F]/.test(subject) ? '=?UTF-8?B?' + Buffer.from(subject).toString('base64') + '?=' : subject;
           const raw = ['From: "Noble\'s Martial Arts" <' + (sec.email || S.OWNER_EMAIL) + '>', 'To: ' + to, 'Subject: ' + subj].concat(rt ? ['Reply-To: ' + rt] : []).concat(['MIME-Version: 1.0', 'Content-Type: text/plain; charset=utf-8', '', text]).join('\r\n');
@@ -730,6 +736,9 @@ async function sendRegReminders(today) {
     if (days < 0 || days > 3) continue;
     const key = 'regremind:' + r.deadline;
     if ((v.notified || {})[key]) continue;
+    // Claim the family atomically BEFORE sending, so overlapping runs (Netlify retries) can't double-send.
+    const claim = await S.supa('POST', '/rest/v1/rpc/claim_portal_notice', { fid: String(v.id), k: key, at: now() });
+    if (!claim.ok || (await claim.json()) !== true) continue;
     const gs = await rows('portal_guardians?family_id=eq.' + enc(v.id) + '&enabled=is.true&select=email,student_ids');
     let any = 0;
     for (const g of gs) {
@@ -743,7 +752,8 @@ async function sendRegReminders(today) {
         'Your family portal: ' + PORTAL_URL + '\n\nSensei Brandon\nNoble\'s Martial Arts';
       if (await sendEmail(g.email, r.month + ' registration closes ' + longDate(r.deadline).replace(/^\w+, /, ''), text)) { any++; sent++; await log('notified_reg_reminder', g.email, v.id, null); }
     }
-    if (any || !gs.length) await write('PATCH', 'portal_views?id=eq.' + enc(v.id), { notified: Object.assign({}, v.notified || {}, { [key]: now() }) });
+    // Nothing went out (every send failed) — release the claim so tomorrow's run can try again.
+    if (!any && gs.length) await S.supa('POST', '/rest/v1/rpc/release_portal_notice', { fid: String(v.id), k: key });
   }
   return sent;
 }
