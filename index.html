@@ -3178,6 +3178,32 @@ function intentToPromoteEligible(s){
   if(s.intentLetterOverride===false)return false;
   return intentLetterAutoEligible(s);
 }
+// Family portal gate: the Intent letter, its test fee and the "letter is ready" email only
+// open once the 2nd stripe is earned AND Sensei has released it (verified ready to test).
+// Paper letters on the Letters tab still follow the 1-stripe rule above.
+function portalLetterStripesMet(s){return !!s&&stripeCount(s)>=Math.min(2,maxStripes(s));}
+function portalLetterReleased(s){return !!s&&s.portalLetterRelease===true&&portalLetterStripesMet(s)&&letterEligible(s)&&!missingFromRoster(s);}
+// The portal (not a PDF) handles this student's letter.
+function portalHandlesLetter(s){return typeof portalCfg==='function'&&portalCfg().showLetters!==false&&typeof portalCoversLetter==='function'&&portalCoversLetter(s);}
+// Small "Release to portal" toggle for portal families (Letters tab + Belt Test table).
+function portalReleaseCtl(s){
+  if(!portalHandlesLetter(s)||!getPromotion(s))return '';
+  const on=s.portalLetterRelease===true,ready=portalLetterStripesMet(s);
+  const live=portalLetterReleased(s);
+  const note=!ready?'Portal: needs 2nd stripe':live?'Portal: open — letter + fee':on?'Portal: released (not showing — check registration / letter selection)':'Portal: hidden until you release';
+  return '<div onclick="event.stopPropagation()" style="margin-top:5px;font-size:11px;"><label style="display:inline-flex;gap:5px;align-items:center;cursor:'+(ready?'pointer':'not-allowed')+';color:'+(live?'var(--green)':'var(--ink-muted)')+';"><input type="checkbox" '+(on?'checked ':'')+(ready||on?'':'disabled ')+'onclick="event.stopPropagation()" onchange="setPortalLetterRelease('+s.id+',this.checked)"> Release to portal</label><div style="color:var(--ink-faint);">'+note+'</div></div>';
+}
+function setPortalLetterRelease(sid,checked){
+  const s=DB.students.find(x=>x.id===sid);if(!s)return;
+  if(checked&&!portalLetterStripesMet(s)){alert(s.first+' needs the 2nd stripe before the letter can be released to the family portal.');if($('letters-content'))generateLetters();return;}
+  s.portalLetterRelease=checked?true:null;
+  if(checked&&s.intentLetterOverride===false)s.intentLetterOverride=null;
+  addHistory(s,'note',checked?'Intent letter + test fee released to the family portal':'Intent letter pulled back from the family portal');
+  save();
+  if($('test-eligibility-tbody'))renderTestEligibility();
+  if($('letters-content'))generateLetters();
+  toast(checked?s.first+'’s letter and test fee are now open in the family portal.':s.first+'’s letter is hidden from the family portal.');
+}
 function isBBC2(s){return s.group==='Black Belt Club'&&['Blue II','Green','Green II'].includes(s.belt);}
 // ══════════════════════════════════════════════════════
 // RETENTION RADAR — one configurable at-risk check used everywhere
@@ -3660,7 +3686,7 @@ function promoteOne(s,promo,date,ev,why){
   addHistory(s,'promo',`Promoted: ${s.belt} → ${promo.belt}${why?' ('+why+')':''}`,date);
   autoResolveMakeupTestsForStudent(s.id,date);
   s.belt=promo.belt;s.group=promo.group;s.stripes=0;
-  s.testEligibleOverride=null;s.intentLetterOverride=null;
+  s.testEligibleOverride=null;s.intentLetterOverride=null;s.portalLetterRelease=null;
   if(!NO_BELT_RANKS.has(promo.belt))consumeBeltStock(promo.belt,s.beltSize);
 }
 // Still waiting on the promotion this make-up test was for?
@@ -4468,7 +4494,7 @@ function renderTestEligibility(){
       <td><span class="belt-pill" style="${beltStyle(s.belt)}">${s.belt}</span></td>
       <td>${promo?`<span class="belt-pill" style="${beltStyle(promo.belt)};font-size:11px;">${promo.belt}</span>${promo.group!==s.group?` <span class="badge badge-blue" style="font-size:10px;">${promo.group}</span>`:''}`:'—'}</td>
       <td>${stripeDots(stripeCount(s),maxStripes(s))}<div style="font-size:10px;color:var(--ink-faint);margin-top:2px;">${stripeCount(s)}/${maxStripes(s)}</div></td>
-      <td><label class="checkbox-row" title="1+ stripe is auto-selected for Intent to Promote letters"><input type="checkbox" ${intent?'checked':''} onchange="setIntentLetterSelected(${s.id},this.checked)"><span class="badge ${intent?'badge-blue':'badge-gray'}">${intent?'Letter':'No letter'}</span></label></td>
+      <td><label class="checkbox-row" title="1+ stripe is auto-selected for Intent to Promote letters"><input type="checkbox" ${intent?'checked':''} onchange="setIntentLetterSelected(${s.id},this.checked)"><span class="badge ${intent?'badge-blue':'badge-gray'}">${intent?'Letter':'No letter'}</span></label>${portalReleaseCtl(s)}</td>
       <td><label class="checkbox-row" title="Full stripes are auto-selected for belt testing. Uncheck/check to override."><input type="checkbox" ${eligible?'checked':''} onchange="setBeltTestEligible(${s.id},this.checked)"><span class="badge ${eligible?'badge-green':'badge-gray'}">${eligible?'Test':'No test'}</span></label><div style="font-size:10px;color:var(--ink-faint);margin-top:2px;">${overrideLabel}</div></td>
       <td><label class="checkbox-row"><input type="checkbox" ${paid?'checked':''} onchange="toggleFee(${evId},${s.id},this.checked)"><span>${paid?'Paid':'Unpaid'}</span></label></td>
       <td>${ev.fee>0?fmt$(ev.fee):'—'}</td></tr>`;
@@ -4579,7 +4605,7 @@ function promoteBelt(sid){
   addHistory(s,'promo',`Promoted: ${s.belt} → ${promo.belt}${cross?' (→ '+promo.group+')':''}`,localToday());
   autoResolveMakeupTestsForStudent(s.id,localToday());
   s.belt=promo.belt;s.group=promo.group;s.stripes=0;
-  s.testEligibleOverride=null;s.intentLetterOverride=null;
+  s.testEligibleOverride=null;s.intentLetterOverride=null;s.portalLetterRelease=null;
   if(!NO_BELT_RANKS.has(promo.belt))consumeBeltStock(promo.belt,s.beltSize);
   save();
   if($('roster-list-view').style.display!=='none')renderRoster();else openProfile(s.id);
@@ -4648,7 +4674,7 @@ function runMassPromo(){
     addHistory(s,'promo',`Promoted: ${s.belt} → ${state.promo.belt}${promoEv?' ('+promoEv.name+')':''}`,promoDate);
     autoResolveMakeupTestsForStudent(s.id,promoDate);
     s.belt=state.promo.belt;s.group=state.promo.group;s.stripes=0;
-    s.testEligibleOverride=null;s.intentLetterOverride=null;count++;
+    s.testEligibleOverride=null;s.intentLetterOverride=null;s.portalLetterRelease=null;count++;
     if(!NO_BELT_RANKS.has(state.promo.belt))consumeBeltStock(state.promo.belt,s.beltSize);
   });
   if(promoEv)promoEv.promotionsReviewed=true;
@@ -6377,7 +6403,7 @@ function generateLetters(){
     <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
       <div>
         <div style="font-family:var(--font-display);font-size:14px;font-weight:700;">Intent Letter List</div>
-        <div style="font-size:12px;color:var(--ink-muted);margin-top:2px;">Auto-selected: active students with at least <strong>1 stripe</strong>. Belt testing/promotions require the full 2-stripe cycle. Black Belt Candidates get the special Black Belt letter instead of the standard one.</div>
+        <div style="font-size:12px;color:var(--ink-muted);margin-top:2px;">Auto-selected: active students with at least <strong>1 stripe</strong>. Belt testing/promotions require the full 2-stripe cycle. Black Belt Candidates get the special Black Belt letter instead of the standard one.<br><strong>Family portal kids:</strong> the letter, $ fee and email stay hidden until the <strong>2nd stripe</strong> and you tick <strong>Release to portal</strong>.</div>
       </div>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
         <span class="badge badge-blue">${eligible.length+bbEligible.length} selected</span>
@@ -6392,7 +6418,7 @@ function generateLetters(){
         const manual=s.intentLetterOverride===true?'Manual yes':s.intentLetterOverride===false?'Manual no':(auto?'Auto 1+ stripe':'Needs 1 stripe');
         return `<label class="checkbox-row" style="background:var(--paper);border:1px solid var(--border);border-radius:8px;padding:8px 10px;align-items:flex-start;">
           <input type="checkbox" ${selected?'checked':''} onchange="setIntentLetterSelected(${s.id},this.checked)" style="margin-top:2px;">
-          <span><span style="font-weight:600;">${s.first} ${s.last}</span>${bb?' <span class="badge badge-amber" style="font-size:9px;">Black Belt letter</span>':''}<br><span style="font-size:11px;color:var(--ink-muted);">${s.group} · ${stripeCount(s)}/${maxStripes(s)} stripes · ${manual}</span></span>
+          <span><span style="font-weight:600;">${s.first} ${s.last}</span>${bb?' <span class="badge badge-amber" style="font-size:9px;">Black Belt letter</span>':''}<br><span style="font-size:11px;color:var(--ink-muted);">${s.group} · ${stripeCount(s)}/${maxStripes(s)} stripes · ${manual}</span>${portalReleaseCtl(s)}</span>
         </label>`;
       }).join('')||'<div style="color:var(--ink-muted);font-size:13px;">No active students with a next rank available.</div>'}
     </div>
@@ -7656,10 +7682,13 @@ async function emailLetters() {
   // Same selection the tab shows (respects manual checkboxes + Black Belt letters)
   const selected0 = DB.students.filter(s => s.status === 'Active' && getPromotion(s) && letterEligible(s));
   // Families on the family portal fill the letter out there (and get an automatic email when it opens).
-  const viaPortal = selected0.filter(s => portalCoversLetter(s));
+  const viaPortal = selected0.filter(s => portalHandlesLetter(s));
   const selected = selected0.filter(s => !viaPortal.includes(s));
-  const portalNote = viaPortal.length ? '\n\n' + viaPortal.length + ' student' + (viaPortal.length !== 1 ? 's are' : ' is') + ' on the family portal and ' + (portalCfg().notifyLetters !== false ? 'their families are emailed a portal link automatically' : 'their families will be emailed a portal link instead of the PDF') + ': ' + viaPortal.map(s => s.first + ' ' + s.last).join(', ') : '';
-  if (viaPortal.length && portalCfg().notifyLetters === false) await portalLetterNotices(viaPortal, ev);
+  const portalReady = viaPortal.filter(s => portalLetterReleased(s));
+  const portalWaiting = viaPortal.filter(s => !portalLetterReleased(s));
+  const portalNote = (portalReady.length ? '\n\n' + portalReady.length + ' student' + (portalReady.length !== 1 ? 's are' : ' is') + ' on the family portal and ' + (portalCfg().notifyLetters !== false ? 'their families are emailed a portal link automatically' : 'their families will be emailed a portal link instead of the PDF') + ': ' + portalReady.map(s => s.first + ' ' + s.last).join(', ') : '') +
+    (portalWaiting.length ? '\n\nOn the family portal, waiting for you to release (2nd stripe + your OK): ' + portalWaiting.map(s => s.first + ' ' + s.last).join(', ') : '');
+  if (portalReady.length && portalCfg().notifyLetters === false) await portalLetterNotices(portalReady, ev);
   const eligible = selected.filter(s => s.email);
   const noEmail = selected.filter(s => !s.email);
   if (!eligible.length) { alert((viaPortal.length ? 'Everyone selected is on the family portal.' : 'No selected students with email addresses on file.') + portalNote); return; }
@@ -14882,6 +14911,8 @@ function pmParse(m){
 function owesTestFee(s,ev){
   if(!s||s.status!=='Active')return false;
   if(typeof canPromoteAtEvent==='function'&&!canPromoteAtEvent(s,ev))return false;
+  // Portal families: no fee until the letter is released (2nd stripe + Sensei's OK).
+  if(portalHandlesLetter(s)&&!portalLetterReleased(s))return false;
   if(typeof beltTestEligible==='function'&&beltTestEligible(s))return true;
   if(ev.date>=localToday()&&ev.date<=localDateOffset(60)&&typeof letterEligible==='function'&&letterEligible(s)&&!missingFromRoster(s)){
     if(typeof isBlackBeltLetterCase==='function'&&isBlackBeltLetterCase(s))return ev.type==='Black Belt Test';
@@ -16896,7 +16927,7 @@ function portalBB(s){
   return {title:s.belt==='BB Red'?'1st Degree Black Belt Test':'Black Belt Test',eligible:remaining<=0?'now':proj,test:t?{date:t.date,label:t.label,scheduled:!!t.scheduled}:null};
 }
 function portalIntentFor(s,upcoming){
-  if(portalCfg().showLetters===false||!letterEligible(s)||missingFromRoster(s))return null;
+  if(portalCfg().showLetters===false||!portalLetterReleased(s))return null;
   const promo=getPromotion(s);if(!promo)return null;
   const bb=isBlackBeltLetterCase(s);
   const ev=upcoming.find(e=>isPromotionEvent(e)&&canPromoteAtEvent(s,e)&&(!bb||e.type==='Black Belt Test')&&e.date<=localDateOffset(60));
@@ -17499,7 +17530,7 @@ async function portalPreview(fid){
           <div class="form-group" style="margin:0;"><label class="form-label">Extra payment note (shown with the balance)</label><textarea class="form-input" rows="2" onchange="portalCfg().payInfo=this.value.trim();save();">${famEsc(cfg.payInfo)}</textarea></div>
           <div class="form-group" style="margin:0;"><label class="form-label">Announcement (top of the portal)</label><textarea class="form-input" rows="2" placeholder="e.g. No class Nov 24 — happy Thanksgiving!" onchange="portalCfg().announcement=this.value.trim();save();">${famEsc(cfg.announcement)}</textarea></div>
         </div>
-        <label style="font-size:12px;display:block;margin-top:8px;"><input type="checkbox" ${cfg.showLetters!==false?'checked':''} onchange="portalCfg().showLetters=this.checked;save();"> Let parents return Intent to Promote letters in the portal (shows up to 60 days before the test, for kids selected on the Letters tab)</label>
+        <label style="font-size:12px;display:block;margin-top:8px;"><input type="checkbox" ${cfg.showLetters!==false?'checked':''} onchange="portalCfg().showLetters=this.checked;save();"> Let parents return Intent to Promote letters in the portal (shows up to 60 days before the test, only after the 2nd stripe and once you tick "Release to portal" on the Letters tab)</label>
         <div style="font-size:12px;margin-top:8px;">${(()=>{const r=portalRegDeadline();return `📝 Registration banner: ${r.month} registration closes <strong>${fmtFull(r.deadline)} at 11:59 PM</strong> (first class ${fmtFull(r.firstClass)}${r.estimated?' — estimated, add '+r.month+'\'s class dates on Attendance':''}). The banner shows the 10 days before.`;})()}</div>
         <label style="font-size:12px;display:block;margin-top:4px;"><input type="checkbox" ${cfg.notifyRegReminder!==false?'checked':''} onchange="portalCfg().notifyRegReminder=this.checked;save();"> Also email portal families a registration reminder 3 days before it closes</label>
         <label style="font-size:12px;display:block;margin-top:4px;"><input type="checkbox" ${cfg.notifyLetters!==false?'checked':''} onchange="portalCfg().notifyLetters=this.checked;save();"> Email portal families automatically when an Intent letter opens for their child (with the $ fee and a link) — they won't also get the PDF</label>

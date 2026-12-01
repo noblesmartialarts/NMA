@@ -653,7 +653,9 @@ async function staffOps(op, body, user) {
         for (const st of (v.data.students || [])) {
           const it = st.intent;
           if (!it || !it.open) continue;
-          const key = 'intent:' + st.id + ':' + it.eventId;
+          // 'intent2:' — letters now open only after the 2nd stripe + Sensei's release (Dec 2026),
+          // so families emailed under the old 1-stripe rule get one fresh email when it really opens.
+          const key = 'intent2:' + st.id + ':' + it.eventId;
           if (notified[key]) continue;
           notified[key] = now();
           // First publish for a family: their invite covers what's already open.
