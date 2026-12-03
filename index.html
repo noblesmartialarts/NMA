@@ -20140,7 +20140,7 @@ function bcSmsTargets(){return famSmsTargets(getBroadcastRecipients());}
 function bcToggleFamily(ids,on){ids.forEach(id=>on?_bcExclude.delete(id):_bcExclude.add(id));updateBroadcastRecipientCount();bcWhoPanel(true);}
 function bcWhoPanel(keepScroll){
   const all=famEmailTargets(bcAllStudents());
-  const sms=$('bc-sms-on')?.checked;
+  const sms=!!$('bc-sms-on')?.checked;
   const smsBy={};famSmsTargets(bcAllStudents()).forEach(t=>t.ids.forEach(id=>{smsBy[id]=true;}));
   // Active students in the chosen groups who have no email on file (they won't get it).
   const groups=[...document.querySelectorAll('.bc-group-check:checked')].map(c=>c.dataset.group);
@@ -20278,7 +20278,8 @@ async function bcRenderHistory(reload){
       const cnt=$('broadcast-recipient-count');
       if(cnt&&!$('bc-who-link')){const a=document.createElement('a');a.id='bc-who-link';a.href='#';a.textContent='See who gets it →';a.style.cssText='display:inline-block;margin-top:6px;font-weight:600;font-size:12.5px;';a.onclick=e=>{e.preventDefault();bcWhoPanel();};cnt.insertAdjacentElement('afterend',a);}
       const inc=$('bc-include-review')?.closest('div[style*="flex-direction:column"]');
-      if(inc&&!$('bc-sms-card')){
+      // Texting is hidden until Twilio works (set DB.bcTexts=true to show it again).
+      if(inc&&!$('bc-sms-card')&&DB.bcTexts===true){
         inc.insertAdjacentHTML('afterend',`<div class="section-divider" id="bc-sms-card"><span>Text message</span></div>
           <div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px;">
             <label class="checkbox-row"><input type="checkbox" id="bc-sms-on" onchange="bcSmsToggle(this.checked)"> Also send a text <span style="color:var(--ink-muted);font-size:11px;">(contacts set to get texts)</span></label>
