@@ -506,6 +506,29 @@ body.dark-mode .ux-pill.info{color:#a5a3ff}
 .att-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:-4px 0 12px}
 .att-dirty{font-size:12px;font-weight:700;color:var(--amber)}
 .att-card .att-tag{font-size:10.5px;font-weight:700;color:var(--amber);margin-top:2px}
+.ord-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 14px;border-bottom:1px solid var(--border)}
+.ord-bar .form-input{flex:1 1 240px;max-width:360px}
+.ord-seg{display:flex;flex-wrap:wrap;border:1px solid var(--border);border-radius:9px;overflow:hidden}
+.ord-seg button{border:none;background:var(--surface);padding:6px 11px;font:600 12px var(--font-body);color:var(--ink-muted);cursor:pointer;border-left:1px solid var(--border)}
+.ord-seg button:first-child{border-left:none}
+.ord-seg button.on{background:var(--ink);color:#fff}
+body.dark-mode .ord-seg button.on{background:#eee;color:#111}
+.ord-row{display:grid;grid-template-columns:56px minmax(0,1fr) 92px 150px 36px;gap:12px;align-items:center;padding:11px 14px;border-top:1px solid var(--border);cursor:pointer}
+.ord-row:first-child{border-top:none}
+.ord-row:hover{background:var(--brand-soft)}
+.ord-date{font-size:12px;color:var(--ink-muted);font-variant-numeric:tabular-nums}
+.ord-t{font-weight:600;font-size:13px}
+.ord-s{font-size:12px;color:var(--ink);opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ord-who{font-size:11.5px;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ord-kind{font-size:10px;font-weight:700;border-radius:6px;padding:1px 6px;margin-left:4px;vertical-align:1px;background:var(--paper);color:var(--ink-muted)}
+.ord-kind.apparel{background:rgba(219,39,119,.1);color:#be185d}.ord-kind.shop{background:rgba(22,163,74,.12);color:var(--green)}.ord-kind.gear{background:var(--brand-soft);color:var(--brand)}
+.ord-money{text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:3px}
+.ord-amt{font-weight:700;font-variant-numeric:tabular-nums;font-size:13px}
+.ord-steps{display:flex;align-items:center;gap:4px}
+.ord-step{width:18px;height:6px;border-radius:4px;border:none;background:var(--border);cursor:pointer;padding:0}
+.ord-step.on{background:var(--brand)}
+.ord-step.cur{box-shadow:0 0 0 2px var(--brand-soft)}
+.ord-step-l{font-size:11.5px;font-weight:600;margin-left:6px;color:var(--ink-muted);white-space:nowrap}
 .rr-av{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-weight:700;font-size:12px;flex:0 0 auto}
 .rr-plus{padding:2px 7px!important;font-size:11px!important;min-height:0!important}
 .rr-plus[disabled]{opacity:.35}
@@ -526,6 +549,9 @@ body.dark-mode .ux-pill.info{color:#a5a3ff}
   #att-schedule-bar{display:none}
   body.att-show-dates #att-schedule-bar{display:block}
   .att-dates-btn{display:inline-flex}
+  .ord-row{grid-template-columns:minmax(0,1fr) auto 34px;grid-template-areas:"main money dots" "stage stage stage";gap:6px 10px}
+  .ord-date{display:none}.ord-main{grid-area:main}.ord-money{grid-area:money}.ord-stage{grid-area:stage}.ord-row .ux-dots{grid-area:dots}
+  .ord-bar .form-input{max-width:none}
   /* Roster rows become cards */
   #page-roster thead{display:none}
   #page-roster tr.rr{display:grid;grid-template-columns:24px minmax(0,1fr) auto;grid-template-areas:"chk name act" "chk belt belt" "chk stripes stripes" "chk status status";gap:6px 10px;padding:12px 12px;border-bottom:1px solid var(--border)}
@@ -19304,5 +19330,214 @@ renderRoster=function(){
     </tr>`;
   }).join('');
 };
+</script>
+<script>
+// ══════════════════════════════════════════════════════
+// ORDERS (Dec 2026): gear, apparel, Holiday Shop and walk-in sales in one list,
+// each moving New → Ordered → Arrived → Handed out. A vendor order builder groups
+// what still needs ordering; a hand-out list groups what has arrived by class.
+// Stages live in DB.orderStages (apparel also keeps DB.apparelOrderStatus in step).
+// The classic Gear and Apparel pages still exist (⋯ menu) for syncing and editing.
+// ══════════════════════════════════════════════════════
+const ORD_STAGES=[['new','New'],['ordered','Ordered'],['arrived','Arrived'],['handed','Handed out']];
+let _ordKind='all',_ordStage='open',_ordQ='';
+function ordCfg(){if(!DB.orderStages||typeof DB.orderStages!=='object')DB.orderStages={};if(!DB.orderVendors||typeof DB.orderVendors!=='object')DB.orderVendors={};}
+function ordShortTitle(t){
+  t=String(t||'Order');
+  const m=t.match(/Purple Belt (?:Gear )?Package(?:\s*\(([A-C])\))?\s*-\s*(.*)$/i);
+  if(m)return {title:'Purple Belt Package'+(m[1]?' '+m[1]:''),sub:m[2]};
+  return {title:t.replace(/^\$\d+\s*/,''),sub:''};
+}
+function ordGuessVendor(o){
+  if(o.lines&&o.lines.length){const v=o.lines.map(l=>l.vendor).filter(Boolean);if(v.length)return v[0];}
+  if(o.vendorLinks&&o.vendorLinks.length&&o.vendorLinks[0].vendor)return o.vendorLinks[0].vendor;
+  const t=(o.orderType||'')+' '+(o.details||'');
+  if(o._kind==='apparel')return 'Tiger Claw';
+  if(/purple belt|sparring|gear package|uniform|shin|mouth/i.test(t))return 'Century';
+  if(/chux|nunchaku|bo staff|\bbo\b|kama|escrima|staff/i.test(t))return 'Infinity Weapons';
+  return '';
+}
+function ordAll(){
+  ordCfg();
+  const today=localToday(),old=localDateOffset(-60),out=[];
+  (DB.gearOrders||[]).forEach(o=>{
+    if(o.hsCancelled==='cancelled')return;
+    const shop=/holiday shop/i.test(o.orderType||'')||o.sourceSheet==='Family Portal';
+    const key='g'+o.id;
+    let stage=DB.orderStages[key];
+    if(!stage)stage=o.archived?'handed':(o.vendorLinks&&o.vendorLinks.length)?'ordered':(o.date&&o.date<old&&o.paid)?'handed':'new';
+    const st=ordShortTitle(o.orderType);
+    out.push({key,kind:shop?'shop':'gear',ref:o,id:o.id,date:o.date||'',student:o.studentName||'',studentId:o.studentId,parent:o.parentName||'',
+      title:shop?'Holiday Shop':st.title,sub:shop?(o.lines||[]).map(l=>(l.qty>1?l.qty+'× ':'')+l.name).join(', '):(st.sub||String(o.details||'').slice(0,90)),
+      amount:+o.amount||0,paid:!!o.paid,stage,vendor:DB.orderVendors[key]||ordGuessVendor(o),cost:(o.vendorLinks||[]).reduce((a,v)=>a+(+v.cost||0),0)});
+  });
+  (DB.apparelOrders||[]).forEach(o=>{
+    const key='a'+o.id;const s=(DB.apparelOrderStatus||{})[o.id];
+    let stage=DB.orderStages[key];
+    if(!stage)stage=s==='delivered'?'handed':s==='ready'?'arrived':(o.vendorLinks&&o.vendorLinks.length)?'ordered':'new';
+    const names=String(o.students||'').split(',')[0].trim();
+    const stu=DB.students.find(x=>(x.first+' '+x.last).toLowerCase()===names.toLowerCase());
+    out.push({key,kind:'apparel',ref:o,id:o.id,date:o.date||'',student:o.students||'',studentId:stu?stu.id:null,parent:o.parentName||'',
+      title:'Apparel',sub:(o.products||[]).map(p=>(p.qty>1?p.qty+'× ':'')+p.name+(p.options&&p.options.length?' ('+p.options.map(x=>String(x).replace(/^(Color|Size):\s*/,'')).join(', ')+')':'')).join(', '),
+      amount:+o.total||0,paid:!!o.paid,stage,vendor:DB.orderVendors[key]||ordGuessVendor(Object.assign({_kind:'apparel'},o)),cost:(o.vendorLinks||[]).reduce((a,v)=>a+(+v.cost||0),0)});
+  });
+  (DB.merchSales||[]).forEach(o=>{
+    out.push({key:'w'+o.id,kind:'walkin',ref:o,id:o.id,date:o.date||'',student:o.payer||'',studentId:null,parent:'',
+      title:'Walk-in sale',sub:(o.qty>1?o.qty+'× ':'')+(o.item||''),amount:+o.amount||0,paid:true,stage:'handed',vendor:'',cost:0});
+  });
+  return out.sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+}
+function ordSetStage(key,stage){
+  ordCfg();DB.orderStages[key]=stage;
+  if(key[0]==='a'){if(!DB.apparelOrderStatus)DB.apparelOrderStatus={};DB.apparelOrderStatus[key.slice(1)]=stage==='handed'?'delivered':stage==='arrived'?'ready':'pending';}
+  save();renderOrders();
+}
+function ordStepper(o){
+  if(o.kind==='walkin')return '<span class="ux-pill ok">Sold</span>';
+  const i=ORD_STAGES.findIndex(s=>s[0]===o.stage);
+  return '<div class="ord-steps" title="'+ORD_STAGES[i][1]+'">'+ORD_STAGES.map((s,j)=>`<button class="ord-step${j<=i?' on':''}${j===i?' cur':''}" title="${s[1]}" onclick="event.stopPropagation();ordSetStage('${o.key}','${s[0]}')"></button>`).join('')+'<span class="ord-step-l">'+ORD_STAGES[i][1]+'</span></div>';
+}
+function ordTogglePaid(key){
+  const o=ordAll().find(x=>x.key===key);if(!o)return;
+  if(o.kind==='apparel')toggleApparelPaid(o.id);else if(o.kind!=='walkin')toggleGearPaid(o.id);
+  renderOrders();
+}
+function ordSetVendor(key){
+  ordCfg();const cur=DB.orderVendors[key]||(ordAll().find(x=>x.key===key)||{}).vendor||'';
+  const v=prompt('Which vendor is this ordered from? (Century, Tiger Claw, Infinity Weapons, MA Belts…)',cur);
+  if(v===null)return;DB.orderVendors[key]=v.trim();save();renderOrders();
+}
+function ordMenu(btn,key){
+  const o=ordAll().find(x=>x.key===key);if(!o)return;
+  const items=[];
+  const i=ORD_STAGES.findIndex(s=>s[0]===o.stage);
+  if(o.kind!=='walkin'&&i<3)items.push(['→ Move to '+ORD_STAGES[i+1][1],()=>ordSetStage(key,ORD_STAGES[i+1][0])]);
+  if(o.kind!=='walkin')items.push([o.paid?'↩ Mark unpaid':'✓ Mark paid',()=>ordTogglePaid(key)]);
+  if(o.kind!=='walkin')items.push(['🏷 Set vendor'+(o.vendor?' ('+UX.esc(o.vendor)+')':''),()=>ordSetVendor(key)]);
+  if(o.kind==='gear'||o.kind==='shop')items.push(['✏️ Edit order',()=>editGearOrder(o.id)]);
+  if(o.kind==='apparel'&&o.ref.jotformUrl)items.push(['🔗 Open in Jotform',()=>window.open(o.ref.jotformUrl,'_blank')]);
+  if(o.studentId)items.push(['👤 Student',()=>{nav('roster');setTimeout(()=>rosterPanel(o.studentId),150);}]);
+  if(o.kind==='gear'||o.kind==='shop')items.push(['🗑 Delete order',()=>{deleteGearOrder(o.id);renderOrders();},'danger']);
+  UX.menu(btn,items);
+}
+function ordVendorBuilder(){
+  const list=ordAll().filter(o=>o.stage==='new'&&o.kind!=='walkin');
+  if(!list.length){UX.panel('Build vendor order',UX.empty('📦','Nothing waiting to be ordered','New orders show up here until you mark them Ordered.'));return;}
+  const by={};
+  list.forEach(o=>{
+    const lines=(o.ref&&o.ref.lines)||[];
+    if(lines.length>1&&!DB.orderVendors[o.key]&&new Set(lines.map(l=>l.vendor||'')).size>1){
+      // A Holiday Shop order with items from several vendors goes on each vendor's list
+      lines.forEach(l=>{const v=l.vendor||'Vendor not set';(by[v]=by[v]||[]).push(Object.assign({},o,{sub:(l.qty>1?l.qty+'× ':'')+l.name+(l.optText?' ('+l.optText+')':''),amount:(+l.price||0)*(+l.qty||1)}));});
+    }else{const v=o.vendor||'Vendor not set';(by[v]=by[v]||[]).push(o);}
+  });
+  const vendors=Object.keys(by).sort((a,b)=>a==='Vendor not set'?1:b==='Vendor not set'?-1:a.localeCompare(b));
+  window._ordBuild=by;
+  const html='<p style="font-size:12px;color:var(--ink-muted);margin:6px 0 12px;">Everything marked New, grouped by vendor. Vendors are a best guess from the item; change one with ⋯ → Set vendor.</p>'+
+    vendors.map((v,vi)=>`<div class="ux-card" style="margin-bottom:12px;"><div class="ux-card-h"><div class="ux-card-t">${UX.esc(v)} <span>· ${by[v].length} order${by[v].length!==1?'s':''}</span></div>
+      <button class="btn small" onclick="ordCopyVendor(${vi})">📋 Copy list</button>${v!=='Vendor not set'?`<button class="btn small primary" onclick="ordMarkVendorOrdered(${vi})">Mark ordered</button>`:''}</div>
+      ${by[v].map(o=>`<div style="display:flex;gap:10px;padding:7px 0;border-top:1px solid var(--border);font-size:12.5px;"><div style="flex:1;min-width:0;"><b>${UX.esc(o.title)}</b>${o.sub?' — '+UX.esc(o.sub):''}<div style="color:var(--ink-muted);font-size:11.5px;">${UX.esc(o.student)}</div></div><div style="font-variant-numeric:tabular-nums;">${UX.money(o.amount)}</div></div>`).join('')}</div>`).join('');
+  window._ordBuildKeys=vendors;
+  UX.panel('Build vendor order',html);
+}
+function ordCopyVendor(vi){
+  const v=window._ordBuildKeys[vi];const rows=window._ordBuild[v];
+  const txt=v+' order — '+new Date().toLocaleDateString('en-US')+'\n'+rows.map(o=>'• '+o.title+(o.sub?' — '+o.sub:'')+'  ('+o.student+')').join('\n');
+  (navigator.clipboard&&navigator.clipboard.writeText?navigator.clipboard.writeText(txt):Promise.reject()).then(()=>toast('📋 Copied '+rows.length+' line'+(rows.length!==1?'s':'')+' for '+v+'.'),()=>prompt('Copy this list:',txt));
+}
+function ordMarkVendorOrdered(vi){
+  const v=window._ordBuildKeys[vi];const rows=window._ordBuild[v];
+  if(!confirm('Mark '+rows.length+' order'+(rows.length!==1?'s':'')+' from '+v+' as Ordered?'))return;
+  ordCfg();rows.forEach(o=>{DB.orderStages[o.key]='ordered';});save();renderOrders();ordVendorBuilder();toast('Marked '+rows.length+' as ordered.'+(rows.some(o=>o.ref&&o.ref.lines&&o.ref.lines.length>1)?' Split Holiday Shop orders move as a whole.':''));
+}
+function ordHandOut(){
+  const list=ordAll().filter(o=>o.stage==='arrived');
+  if(!list.length){UX.panel('Ready to hand out',UX.empty('🎁','Nothing waiting to be handed out','Orders you mark Arrived show up here, grouped by class.'));return;}
+  const groupOf=o=>{const s=o.studentId&&DB.students.find(x=>x.id===o.studentId);return s?s.group:'Other';};
+  const by={};list.forEach(o=>{const g=groupOf(o);(by[g]=by[g]||[]).push(o);});
+  const order=['Legends Club','Little Dragons','Karate Kids','Black Belt Club',"Master's Club",'Other'];
+  const html='<div style="display:flex;gap:8px;margin:6px 0 12px;"><button class="btn small" onclick="ordPrintHandOut()">🖨 Print</button></div>'+
+    order.filter(g=>by[g]).map(g=>`<div class="ux-card" style="margin-bottom:12px;"><div class="ux-card-t" style="margin-bottom:6px;">${UX.esc(g)} <span>· ${by[g].length}</span></div>
+      ${by[g].map(o=>`<div style="display:flex;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--border);font-size:12.5px;"><div style="flex:1;min-width:0;"><b>${UX.esc(o.student)}</b> — ${UX.esc(o.title)}${o.sub?': '+UX.esc(o.sub):''}${o.paid?'':' <span class="ux-pill warn">Unpaid '+UX.money(o.amount)+'</span>'}</div><button class="btn small" onclick="ordSetStage('${o.key}','handed');ordHandOut()">✓ Handed out</button></div>`).join('')}</div>`).join('');
+  UX.panel('Ready to hand out ('+list.length+')',html);
+}
+function ordPrintHandOut(){
+  const list=ordAll().filter(o=>o.stage==='arrived');
+  const w=window.open('','_blank');if(!w)return;
+  w.document.write('<html><head><title>Orders to hand out</title><style>body{font-family:sans-serif;padding:24px}h2{margin:18px 0 6px}td{padding:6px 10px;border-bottom:1px solid #ddd;vertical-align:top}.u{color:#b45309;font-weight:bold}</style></head><body><h1>Orders to hand out — '+new Date().toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})+'</h1><table>'+
+    list.map(o=>'<tr><td>☐</td><td><b>'+UX.esc(o.student)+'</b></td><td>'+UX.esc(o.title)+(o.sub?'<br><small>'+UX.esc(o.sub)+'</small>':'')+'</td><td>'+(o.paid?'Paid':'<span class="u">Collect '+UX.money(o.amount)+'</span>')+'</td></tr>').join('')+'</table></body></html>');
+  w.document.close();w.focus();setTimeout(()=>w.print(),300);
+}
+function ordSetKind(k){_ordKind=k;renderOrders();}
+function ordSetStageFilter(s){_ordStage=s;renderOrders();}
+function ordEnsurePage(){
+  if(document.getElementById('page-orders'))return;
+  const ref=document.getElementById('page-gearorders');if(!ref)return;
+  const pg=document.createElement('div');pg.id='page-orders';pg.className='page';ref.parentNode.insertBefore(pg,ref);
+  const navRef=document.querySelector('.nav-item[data-page="apparel"]');
+  if(navRef&&!document.querySelector('.nav-item[data-page="orders"]')){
+    const it=document.createElement('div');it.className='nav-item';it.dataset.page='orders';it.setAttribute('onclick',"nav('orders')");
+    it.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M3 7l9-4 9 4-9 4-9-4z"/><path d="M3 7v10l9 4 9-4V7"/><path d="M12 11v10"/></svg><span>Orders</span>';
+    navRef.parentNode.insertBefore(it,navRef);
+    // The combined tab replaces these two in the menu; both pages stay reachable from Orders → ⋯
+    navRef.style.display='none';const g=document.querySelector('.nav-item[data-page="gearorders"]');if(g)g.style.display='none';
+  }
+}
+function renderOrders(){
+  ordEnsurePage();const pg=document.getElementById('page-orders');if(!pg)return;
+  const all=ordAll();
+  const open=all.filter(o=>o.stage!=='handed');
+  const cnt=s=>all.filter(o=>o.stage===s&&o.kind!=='walkin').length;
+  const unpaid=all.filter(o=>!o.paid&&o.amount>0&&!(o.kind==='gear'&&o.ref.archived));
+  const owed=unpaid.reduce((a,o)=>a+o.amount,0);
+  let list=all.filter(o=>_ordKind==='all'||o.kind===_ordKind);
+  if(_ordStage==='open')list=list.filter(o=>o.stage!=='handed');
+  else if(_ordStage==='unpaid')list=list.filter(o=>!o.paid&&o.amount>0);
+  else if(_ordStage!=='all')list=list.filter(o=>o.stage===_ordStage);
+  const q=_ordQ.toLowerCase().trim();
+  if(q)list=list.filter(o=>(o.student+' '+o.parent+' '+o.title+' '+o.sub+' '+o.vendor).toLowerCase().includes(q));
+  const kinds=[['all','All'],['gear','Gear & weapons'],['apparel','Apparel'],['shop','Holiday Shop'],['walkin','Walk-in']];
+  const stages=[['open','Open'],['new','New'],['ordered','Ordered'],['arrived','Arrived'],['handed','Handed out'],['unpaid','Unpaid'],['all','Everything']];
+  const kCount=k=>(k==='all'?all:all.filter(o=>o.kind===k)).filter(o=>o.stage!=='handed').length;
+  const scrollY=document.querySelector('.main')?.scrollTop;
+  const searchFocused=document.activeElement&&document.activeElement.id==='ord-q';
+  pg.innerHTML=`<div class="ux-hero"><div><div class="hi">Orders</div><div class="sub">${open.length} open · ${UX.money(owed)} unpaid · gear, apparel, Holiday Shop and walk-in sales together</div></div>
+    <div style="display:flex;gap:8px;"><button class="btn primary" onclick="ordVendorBuilder()">🧾 Build vendor order</button><button class="ux-dots" onclick="event.stopPropagation();UX.menu(this,[['🎁 Ready to hand out',()=>ordHandOut()],['↻ Sync gear sheets',()=>{syncGearSheets().then(()=>renderOrders());}],['↻ Sync apparel (Jotform)',()=>{syncApparelOrders().then(()=>renderOrders());}],['💸 Match payments from Gmail',()=>{nav('gearorders');setTimeout(()=>pmScanGmail(),200);}],['+ Add gear order',()=>openAddGearOrder()],['🛍 Classic Gear Orders page',()=>nav('gearorders')],['👕 Classic Apparel page',()=>nav('apparel')]])">⋯</button></div></div>
+    <div class="ux-tiles">
+      <button class="ux-tile ${cnt('new')?'warn':''}" onclick="ordSetStageFilter('new')"><div class="l">To order</div><div class="v">${cnt('new')}</div><div class="s">Not ordered from a vendor yet</div></button>
+      <button class="ux-tile" onclick="ordSetStageFilter('ordered')"><div class="l">On the way</div><div class="v">${cnt('ordered')}</div><div class="s">Ordered, not arrived</div></button>
+      <button class="ux-tile ${cnt('arrived')?'ok':''}" onclick="ordHandOut()"><div class="l">Ready to hand out</div><div class="v">${cnt('arrived')}</div><div class="s">Tap for the list by class</div></button>
+      <button class="ux-tile ${owed>0?'bad':'ok'}" onclick="ordSetStageFilter('unpaid')"><div class="l">Unpaid</div><div class="v">${UX.money(owed)}</div><div class="s">${unpaid.length} order${unpaid.length!==1?'s':''}</div></button>
+    </div>
+    <div class="att-chips">${kinds.map(([k,l])=>`<button class="att-chip${_ordKind===k?' on':''}" onclick="ordSetKind('${k}')">${l}<small>${kCount(k)} open</small></button>`).join('')}</div>
+    <div class="ux-card" style="padding:0;overflow:hidden;">
+      <div class="ord-bar"><input id="ord-q" class="form-input" placeholder="Search student, parent, item or vendor…" value="${UX.esc(_ordQ)}" oninput="_ordQ=this.value;renderOrders()">
+        <div class="ord-seg">${stages.map(([k,l])=>`<button class="${_ordStage===k?'on':''}" onclick="ordSetStageFilter('${k}')">${l}</button>`).join('')}</div></div>
+      ${list.length?`<div class="ord-list">${list.slice(0,300).map(o=>`<div class="ord-row" onclick="ordMenu(this.querySelector('.ux-dots'),'${o.key}')">
+        <div class="ord-date">${o.date?new Date(o.date+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}):''}</div>
+        <div class="ord-main"><div class="ord-t">${UX.esc(o.title)} <span class="ord-kind ${o.kind}">${o.kind==='gear'?'Gear':o.kind==='apparel'?'Apparel':o.kind==='shop'?'Shop':'Walk-in'}</span></div>${o.sub?`<div class="ord-s">${UX.esc(o.sub)}</div>`:''}<div class="ord-who">${UX.esc(o.student)}${o.parent?' · '+UX.esc(o.parent):''}${o.vendor&&o.kind!=='walkin'?' · <span title="Vendor">🏷 '+UX.esc(o.vendor)+'</span>':''}</div></div>
+        <div class="ord-money"><div class="ord-amt">${UX.money(o.amount)}</div>${o.kind==='walkin'?'':o.paid?'<span class="ux-pill ok">Paid</span>':'<span class="ux-pill warn">Unpaid</span>'}</div>
+        <div class="ord-stage">${ordStepper(o)}</div>
+        <button class="ux-dots" onclick="event.stopPropagation();ordMenu(this,'${o.key}')">⋯</button></div>`).join('')}</div>${list.length>300?'<div class="ux-empty">Showing the newest 300. Search to find older orders.</div>':''}`
+      :UX.empty('📦','No orders here',_ordStage==='open'?'Every order has been handed out.':'Try another filter.')}
+    </div>`;
+  if(scrollY!=null)document.querySelector('.main').scrollTop=scrollY;
+  if(searchFocused){const i=document.getElementById('ord-q');i.focus();i.setSelectionRange(i.value.length,i.value.length);}
+}
+(function(){
+  const base=nav;
+  nav=function(p){
+    if(p==='orders')ordEnsurePage();
+    const r=base.apply(this,arguments);
+    if(p==='orders'){try{renderOrders();document.querySelector('.nav-item[data-page="orders"]')?.classList.add('active');}catch(e){console.warn('[Orders]',e);}}
+    return r;
+  };
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ordEnsurePage);else ordEnsurePage();
+})();
+// "Needs you" and the dashboard gear tile point at the combined tab now
+(function(){
+  const b=uxNeedsYou;
+  uxNeedsYou=function(){return b().map(n=>{if(n.go==="nav('gearorders')")n.go="nav('orders')";return n;});};
+})();
 </script>
 </html>
