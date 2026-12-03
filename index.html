@@ -20318,4 +20318,176 @@ async function bcRenderHistory(reload){
 })();
 </script>
 
+<script>
+// ══════════════════════════════════════════════════════
+// INVOICES (Dec 2026): compact table with filters, invoice detail panel,
+// profit per family order (what the family paid − what the items cost),
+// and a year-end tax export (CSV) for your tax preparer.
+// ══════════════════════════════════════════════════════
+let _invF={year:localToday().slice(0,4),vendor:'',cat:'',q:'',view:'list'};
+const INV_CAT={belt:'Belts',uniform:'Uniforms',weapon:'Weapons',sparring:'Sparring gear',apparel:'Apparel',equipment:'Equipment',supplies:'Supplies',shipping:'Shipping',tax:'Sales tax',discount:'Discounts',other:'Other'};
+const INV_USE={student:'For a student',stock:'For stock',expense:'Business expense'};
+// Tax buckets (a starting point for your preparer, not tax advice)
+function invTaxBucket(li){
+  const c=li.category||'other',a=li.action||'expense';
+  if(c==='shipping')return 'Shipping & freight';
+  if(c==='tax')return 'Sales tax paid';
+  if(c==='discount')return 'Discounts received';
+  if(a==='student'||a==='stock')return 'Merchandise bought for resale (cost of goods sold)';
+  if(c==='supplies')return 'Supplies';
+  if(c==='equipment')return 'Equipment';
+  return 'Other business expense';
+}
+function invLines(i){return i.lineItems&&i.lineItems.length?i.lineItems:[{desc:'(no line items)',amount:+i.total||0,category:'other',action:'expense'}];}
+function invVendorShort(v){return String(v||'').replace(/ Martial Arts$/,'').replace(/ Weapons$/,'');}
+// ── What each family order cost you, from invoice line items linked to it (or the vendor links on the order) ──
+function invOrderCosts(){
+  const g={},a={};
+  (DB.invoices||[]).forEach(i=>(i.lineItems||[]).forEach(li=>{
+    if(li.gearOrderId!=null){const k=String(li.gearOrderId);g[k]=(g[k]||0)+(+li.amount||0);}
+    if(li.apparelOrderId!=null){const k=String(li.apparelOrderId);a[k]=(a[k]||0)+(+li.amount||0);}
+  }));
+  (DB.gearOrders||[]).forEach(o=>{const k=String(o.id);if(g[k]==null&&(o.vendorLinks||[]).length){const c=o.vendorLinks.reduce((s,v)=>s+(+v.cost||0),0);if(c)g[k]=c;}});
+  return {g,a};
+}
+function invProfitRows(year){
+  const {g,a}=invOrderCosts(),out=[];
+  (DB.gearOrders||[]).forEach(o=>{const c=g[String(o.id)];if(c==null||o.hsCancelled)return;const paid=+(o.hsTotal||o.amount)||0;if(year&&!String(o.date||'').startsWith(year))return;
+    out.push({kind:'Gear',date:o.date,who:o.studentName||'',what:ordShortTitle?ordShortTitle(o.orderType).title:(o.orderType||''),price:paid,cost:c,paid:!!o.paid});});
+  (DB.apparelOrders||[]).forEach(o=>{const c=a[String(o.id)];if(c==null)return;if(year&&!String(o.date||'').startsWith(year))return;
+    out.push({kind:'Apparel',date:o.date,who:o.students||o.parentName||'',what:(o.products||[]).map(p=>(p.qty>1?p.qty+'× ':'')+p.name).join(', ')||'Apparel',price:+o.total||0,cost:c,paid:!!o.paid});});
+  return out.sort((x,y)=>String(y.date).localeCompare(String(x.date)));
+}
+function invFiltered(){
+  const f=_invF,q=f.q.trim().toLowerCase();
+  return (DB.invoices||[]).filter(i=>{
+    if(f.year&&!String(i.date||'').startsWith(f.year))return false;
+    if(f.vendor&&i.vendor!==f.vendor)return false;
+    if(f.cat&&!invLines(i).some(li=>(li.category||'other')===f.cat))return false;
+    if(q&&!((i.vendor||'')+' '+(i.num||'')+' '+(i.notes||'')+' '+invLines(i).map(l=>l.desc||'').join(' ')).toLowerCase().includes(q))return false;
+    return true;
+  }).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+}
+function invSet(k,v){_invF[k]=v;renderInvoices();}
+function invRowMenu(btn,id){
+  const i=DB.invoices.find(x=>x.id===id);if(!i)return;
+  const items=[['✏️ Edit',()=>editInvoice(id)]];
+  if(i.file)items.push(['📄 View the invoice file',()=>viewInvoiceFile(id)]);
+  items.push([i.archived?'↩ Unarchive':'🗄 Archive',()=>invArchiveToggle(id)]);
+  items.push(['🗑 Delete',()=>deleteInvoice(id),'danger']);
+  UX.menu(btn,items);
+}
+function invPanel(id){
+  const i=DB.invoices.find(x=>x.id===id);if(!i)return;
+  const {g,a}=invOrderCosts();
+  const stu=sid=>{const s=DB.students.find(x=>x.id===sid);return s?s.first+' '+s.last:'';};
+  // Family orders this invoice paid for
+  const gIds=[...new Set(invLines(i).filter(l=>l.gearOrderId!=null).map(l=>String(l.gearOrderId)))];
+  (DB.gearOrders||[]).forEach(o=>{if((o.vendorLinks||[]).some(v=>v.invoiceId===i.id)&&!gIds.includes(String(o.id)))gIds.push(String(o.id));});
+  const aIds=[...new Set(invLines(i).filter(l=>l.apparelOrderId!=null).map(l=>String(l.apparelOrderId)))];
+  const orders=gIds.map(k=>{const o=(DB.gearOrders||[]).find(x=>String(x.id)===k);return o?{who:o.studentName,what:ordShortTitle(o.orderType).title,price:+(o.hsTotal||o.amount)||0,cost:g[k]||0}:null;})
+    .concat(aIds.map(k=>{const o=(DB.apparelOrders||[]).find(x=>String(x.id)===k);return o?{who:o.students||o.parentName,what:'Apparel',price:+o.total||0,cost:a[k]||0}:null;})).filter(Boolean);
+  UX.panel('🧾 '+UX.esc(invVendorShort(i.vendor))+(i.num?' #'+UX.esc(i.num):''),`
+    <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px;"><div style="color:var(--ink-muted);font-size:13px;">${fmtFull(i.date)}${i.source==='gmail'?' · from Gmail':''}${i.archived?' · archived':''}</div><div style="font-size:22px;font-weight:800;">${UX.money(+i.total||0)}</div></div>
+    ${i.notes?`<div style="font-size:13px;margin-bottom:8px;">${UX.esc(i.notes)}</div>`:''}
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 12px;"><button class="btn small" onclick="UX.closePanel();editInvoice(${i.id})">✏️ Edit</button>${i.file?`<button class="btn small" onclick="viewInvoiceFile(${i.id})">📄 View file</button>`:''}<button class="btn small" onclick="invArchiveToggle(${i.id});UX.closePanel()">${i.archived?'↩ Unarchive':'🗄 Archive'}</button></div>
+    <div class="ux-card" style="padding:4px 12px;">${invLines(i).map(li=>`<div class="ux-row" style="cursor:default;padding:8px 0;"><div class="tx" style="flex:1;min-width:0;"><div class="tt" style="font-weight:500;">${li.qty>1?li.qty+'× ':''}${UX.esc(li.desc||'—')}</div>
+      <div class="ts">${UX.esc(INV_CAT[li.category]||'Other')} · ${UX.esc(INV_USE[li.action]||'Business expense')}${li.action==='student'&&li.studentId?' · '+UX.esc(stu(li.studentId)):''}</div></div><b style="white-space:nowrap;">${UX.money(+li.amount||0)}</b></div>`).join('')}</div>
+    ${orders.length?`<div class="form-label" style="margin-top:14px;">Family orders on this invoice</div>
+      <div class="ux-card" style="padding:4px 12px;">${orders.map(o=>{const p=o.price-o.cost;return `<div class="ux-row" style="cursor:default;padding:8px 0;"><div class="tx" style="flex:1;min-width:0;"><div class="tt">${UX.esc(o.who||'')}</div><div class="ts">${UX.esc(o.what||'')} · paid ${UX.money(o.price)} · cost ${UX.money(o.cost)}</div></div><span class="ux-pill ${p>=0?'ok':'bad'}">${p>=0?'+':'−'}${UX.money(Math.abs(p))}</span></div>`;}).join('')}</div>`:''}`);
+}
+function invProfitPanel(){
+  const rows=invProfitRows(_invF.year);
+  const tot=k=>rows.reduce((s,r)=>s+r[k],0);
+  const p=tot('price')-tot('cost');
+  UX.panel('💵 Profit on family orders · '+(_invF.year||'all years'),`
+    <div style="font-size:13px;color:var(--ink-muted);margin-bottom:10px;line-height:1.5;">What families paid minus what the items cost you, for orders linked to a vendor invoice. Shipping and tax that aren't assigned to an order aren't included.</div>
+    <div class="ux-tiles" style="margin-bottom:12px;">
+      <div class="ux-tile" style="cursor:default;"><div class="l">Families paid</div><div class="v">${UX.money(tot('price'))}</div></div>
+      <div class="ux-tile" style="cursor:default;"><div class="l">Cost</div><div class="v">${UX.money(tot('cost'))}</div></div>
+      <div class="ux-tile ${p>=0?'ok':'bad'}" style="cursor:default;"><div class="l">Profit</div><div class="v">${UX.money(p)}</div><div class="s">${tot('price')?Math.round(p/tot('price')*100)+'% margin':''}</div></div>
+    </div>
+    ${rows.length?`<div class="ux-card" style="padding:4px 12px;">${rows.map(r=>{const d=r.price-r.cost;return `<div class="ux-row" style="cursor:default;padding:8px 0;"><div class="tx" style="flex:1;min-width:0;"><div class="tt">${UX.esc(r.who)} <span class="ts">· ${UX.esc(r.kind)}</span></div><div class="ts">${fmtDate(r.date)} · ${UX.esc(String(r.what).slice(0,70))} · paid ${UX.money(r.price)}${r.paid?'':' (unpaid)'} · cost ${UX.money(r.cost)}</div></div><span class="ux-pill ${d>=0?'ok':'bad'}">${d>=0?'+':'−'}${UX.money(Math.abs(d))}</span></div>`;}).join('')}</div>`
+      :UX.empty('🔗','No linked orders yet','When you assign invoice items to a student’s order, their profit shows here.')}`);
+}
+// ── Tax export ──
+function invCsv(rows){return rows.map(r=>r.map(v=>{v=v==null?'':String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;}).join(',')).join('\r\n');}
+function invDownload(name,text){const b=new Blob(['﻿'+text],{type:'text/csv;charset=utf-8'});const u=URL.createObjectURL(b);const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);}
+function invTaxPanel(){
+  const years=[...new Set((DB.invoices||[]).map(i=>String(i.date||'').slice(0,4)).filter(Boolean))].sort().reverse();
+  const y=_invF.year||years[0]||localToday().slice(0,4);
+  const inY=(DB.invoices||[]).filter(i=>String(i.date||'').startsWith(y));
+  const by={};inY.forEach(i=>invLines(i).forEach(li=>{const b=invTaxBucket(li);by[b]=(by[b]||0)+(+li.amount||0);}));
+  const total=inY.reduce((s,i)=>s+(+i.total||0),0);
+  UX.panel('🧮 Tax export',`
+    <label class="form-label">Year</label>
+    <select class="form-input" onchange="_invF.year=this.value;renderInvoices();invTaxPanel()">${years.map(x=>`<option ${x===y?'selected':''}>${x}</option>`).join('')}</select>
+    <div class="ux-card" style="margin-top:12px;padding:4px 12px;">${Object.entries(by).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="ux-row" style="cursor:default;padding:8px 0;"><div class="tx" style="flex:1;"><div class="tt" style="font-weight:500;">${UX.esc(k)}</div></div><b>${UX.money(v)}</b></div>`).join('')}
+      <div class="ux-row" style="cursor:default;padding:8px 0;border-top:2px solid var(--border-strong);"><div class="tx" style="flex:1;"><div class="tt">Total · ${inY.length} invoice${inY.length!==1?'s':''}</div></div><b>${UX.money(total)}</b></div></div>
+    <button class="btn primary" style="width:100%;margin-top:12px;" onclick="invExportYear('${y}')">⬇ Download ${y} expenses (CSV)</button>
+    <div style="font-size:12px;color:var(--ink-muted);margin-top:10px;line-height:1.5;">One row per invoice line: date, vendor, invoice #, item, category, what it was for, and a suggested tax bucket, plus a summary at the bottom. It opens in Excel or Google Sheets. The buckets are a starting point for your tax preparer, not tax advice. Invoice files (PDFs) aren't included; they stay in the CRM.</div>`);
+}
+function invExportYear(y){
+  const stu=sid=>{const s=DB.students.find(x=>x.id===sid);return s?s.first+' '+s.last:'';};
+  const inY=(DB.invoices||[]).filter(i=>String(i.date||'').startsWith(y)).sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+  const rows=[['Date','Vendor','Invoice #','Item','Qty','Category','Used for','Student','Tax bucket','Amount','Invoice total']];
+  const by={};
+  inY.forEach(i=>invLines(i).forEach((li,n)=>{const b=invTaxBucket(li);by[b]=(by[b]||0)+(+li.amount||0);
+    rows.push([i.date,i.vendor,i.num||'',li.desc||'',li.qty||1,INV_CAT[li.category]||'Other',INV_USE[li.action]||'Business expense',li.action==='student'?stu(li.studentId):'',b,(+li.amount||0).toFixed(2),n===0?(+i.total||0).toFixed(2):'']);}));
+  rows.push([]);rows.push(['Summary by tax bucket']);
+  Object.entries(by).sort((a,b)=>b[1]-a[1]).forEach(([k,v])=>rows.push(['',k,'','','','','','','',v.toFixed(2)]));
+  rows.push(['','Total','','','','','','','',inY.reduce((s,i)=>s+(+i.total||0),0).toFixed(2)]);
+  invDownload('NMA expenses '+y+'.csv',invCsv(rows));toast('Downloaded '+y+' expenses.');
+}
+// ── The page ──
+(function(){
+  const base=renderInvoices;
+  renderInvoices=function(){
+    base.apply(this,arguments); // keeps the Gmail queue and other hooks working
+    try{
+      const all=DB.invoices||[];
+      const years=[...new Set(all.map(i=>String(i.date||'').slice(0,4)).filter(Boolean).concat([localToday().slice(0,4)]))].sort().reverse();
+      const vendors=[...new Set(all.map(i=>i.vendor).filter(Boolean))].sort();
+      const y=_invF.year,inY=all.filter(i=>!y||String(i.date||'').startsWith(y));
+      const month=localToday().slice(0,7),inM=all.filter(i=>String(i.date||'').startsWith(month));
+      const prof=invProfitRows(y),pr=prof.reduce((s,r)=>s+r.price-r.cost,0);
+      const stats=$('invoice-stats');
+      if(stats){stats.className='ux-tiles';stats.innerHTML=`
+        <div class="ux-tile" style="cursor:default;"><div class="l">Spent · ${y||'all years'}</div><div class="v">${UX.money(inY.reduce((s,i)=>s+(+i.total||0),0))}</div><div class="s">${inY.length} invoice${inY.length!==1?'s':''}</div></div>
+        <div class="ux-tile" style="cursor:default;"><div class="l">This month</div><div class="v">${UX.money(inM.reduce((s,i)=>s+(+i.total||0),0))}</div><div class="s">${inM.length} invoice${inM.length!==1?'s':''}</div></div>
+        <button class="ux-tile ${prof.length?(pr>=0?'ok':'bad'):''}" onclick="invProfitPanel()"><div class="l">Profit on family orders</div><div class="v">${prof.length?UX.money(pr):'—'}</div><div class="s">${prof.length?prof.length+' linked order'+(prof.length!==1?'s':'')+' · tap for detail':'Link invoice items to orders'}</div></button>
+        <button class="ux-tile" onclick="invTaxPanel()"><div class="l">Tax export</div><div class="v" style="font-size:20px;">⬇ CSV</div><div class="s">${DB.vendorLastScan?'Gmail checked '+fmtDate(DB.vendorLastScan):'Gmail not checked yet'}</div></button>`;}
+      const el=$('invoice-list');if(!el)return;
+      const rows=invFiltered().filter(i=>_invF.view==='archived'?i.archived:true);
+      const shownTotal=rows.reduce((s,i)=>s+(+i.total||0),0);
+      const cats=Object.keys(INV_CAT);
+      const chip=(c)=>`<span class="ux-pill" style="font-size:10.5px;">${UX.esc(INV_CAT[c]||c)}</span>`;
+      el.innerHTML=`<div class="ux-card" style="padding:0;overflow:hidden;">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;padding:12px;border-bottom:1px solid var(--border);align-items:center;">
+          <input class="form-input" style="flex:1;min-width:180px;" placeholder="Search item, vendor or invoice #…" value="${UX.esc(_invF.q)}" oninput="_invF.q=this.value;clearTimeout(window._invT);window._invT=setTimeout(()=>{renderInvoices();const s=document.querySelector('#invoice-list input');if(s){s.focus();s.setSelectionRange(s.value.length,s.value.length);}},250)">
+          <select class="form-select" style="width:auto;" onchange="invSet('year',this.value)"><option value="">All years</option>${years.map(x=>`<option ${x===y?'selected':''}>${x}</option>`).join('')}</select>
+          <select class="form-select" style="width:auto;" onchange="invSet('vendor',this.value)"><option value="">All vendors</option>${vendors.map(v=>`<option ${v===_invF.vendor?'selected':''} value="${UX.esc(v)}">${UX.esc(invVendorShort(v))}</option>`).join('')}</select>
+          <select class="form-select" style="width:auto;" onchange="invSet('cat',this.value)"><option value="">All categories</option>${cats.map(c=>`<option value="${c}" ${c===_invF.cat?'selected':''}>${INV_CAT[c]}</option>`).join('')}</select>
+          ${all.some(i=>i.archived)?`<label style="font-size:12.5px;white-space:nowrap;"><input type="checkbox" ${_invF.view==='archived'?'checked':''} onchange="invSet('view',this.checked?'archived':'list')"> Archived only</label>`:''}
+        </div>
+        <div style="overflow-x:auto;"><table class="inv-table" style="font-size:13px;">
+          <thead><tr><th>Date</th><th>Vendor</th><th>Items</th><th class="hide-m">Categories</th><th style="text-align:right;">Total</th><th></th></tr></thead>
+          <tbody>${rows.map(i=>{const ls=invLines(i).filter(l=>!['shipping','tax','discount'].includes(l.category));const cs=[...new Set(invLines(i).map(l=>l.category||'other'))];
+            const items=ls.slice(0,2).map(l=>(l.qty>1?l.qty+'× ':'')+(l.desc||'—')).join(', ')+(ls.length>2?' +'+(ls.length-2)+' more':'');
+            return `<tr style="cursor:pointer;${i.archived?'opacity:.6;':''}" onclick="invPanel(${i.id})">
+              <td style="white-space:nowrap;color:var(--ink-muted);">${fmtDate(i.date)}</td>
+              <td style="white-space:nowrap;"><b>${UX.esc(invVendorShort(i.vendor))}</b>${i.num?`<div style="font-size:11px;color:var(--ink-muted);">#${UX.esc(i.num)}</div>`:''}</td>
+              <td style="max-width:360px;"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${UX.esc(items||'(shipping/tax only)')}</div>${invLines(i).some(l=>l.action==='student')?'<div style="font-size:11px;color:var(--ink-muted);">Includes items for students</div>':''}</td>
+              <td class="hide-m" style="white-space:nowrap;">${cs.slice(0,3).map(chip).join(' ')}${cs.length>3?' …':''}</td>
+              <td style="text-align:right;font-weight:700;white-space:nowrap;">${UX.money(+i.total||0)}</td>
+              <td style="width:40px;"><button class="ux-dots" onclick="event.stopPropagation();invRowMenu(this,${i.id})" aria-label="More">⋯</button></td></tr>`;}).join('')
+            ||`<tr><td colspan="6" style="text-align:center;padding:28px;color:var(--ink-muted);">${all.length?'No invoices match.':'No invoices yet. Check Gmail for orders or add one.'}</td></tr>`}</tbody>
+          ${rows.length?`<tfoot><tr><td colspan="4" style="color:var(--ink-muted);">${rows.length} invoice${rows.length!==1?'s':''}</td><td style="text-align:right;font-weight:800;">${UX.money(shownTotal)}</td><td></td></tr></tfoot>`:''}
+        </table></div></div>`;
+    }catch(e){console.warn('[Invoices]',e);}
+  };
+})();
+</script>
+<style id="inv-css">.inv-table td,.inv-table th{padding:10px 12px;vertical-align:top}.inv-table tbody tr:hover{background:var(--paper)}.inv-table tfoot td{border-top:2px solid var(--border-strong)}@media(max-width:700px){.inv-table .hide-m{display:none}.inv-table td{padding:9px 8px}}</style>
+
 </html>
