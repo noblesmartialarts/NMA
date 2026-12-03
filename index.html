@@ -19840,12 +19840,29 @@ function plLedger(n){
   const rev={};PL_SRC.forEach(([k])=>rev[k]=months.map(()=>0));
   const add=(k,d,v)=>{const i=months.indexOf(ym(d));if(i>=0)rev[k][i]+=(+v||0);};
   const snaps=plSnapshots();
-  const directLogged=new Set();
-  DB.students.forEach(s=>{if(s.regPayment&&s.regPayment.amount){add('direct',s.regPayment.date,s.regPayment.amount);directLogged.add(ym(s.regPayment.date));}});
-  months.forEach((m,i)=>{const h=snaps[m];if(!h)return;const st=h.students||[];
+  const L_est={};
+  // Registration counts in the session month it pays for (not the day the money arrived).
+  // Paid-you-directly payments: one Venmo/Zelle payment often covers siblings and is stored on
+  // each child, so each payment is counted once (by its confirmation # / payer + date + amount).
+  const pays={},paidIds={};
+  DB.students.forEach(s=>{const p=s.regPayment;if(!p||!(+p.amount))return;
+    const m=plMonthOf({month:p.session,date:p.date});if(!m)return;
+    const key=p.ref||((p.from||'')+'|'+p.date+'|'+p.amount);
+    (pays[m]=pays[m]||{})[key]={amt:+p.amount,kids:((pays[m]||{})[key]?pays[m][key].kids:0)+1};
+    (paidIds[m]=paidIds[m]||new Set()).add(String(s.id));});
+  // Typical amount per student when families pay you directly (for months without logged payments)
+  let pAmt=0,pKids=0;Object.values(pays).forEach(o=>Object.values(o).forEach(x=>{pAmt+=x.amt;pKids+=x.kids;}));
+  const directRate=pKids?pAmt/pKids:0;
+  // This month has no snapshot until it ends, so use the roster as it is now.
+  const sb=DB.scoreboard||{},curM=plMonthOf({month:sb.label});
+  if(curM&&!snaps[curM])snaps[curM]={month:sb.label,fee:sb.fee,live:true,students:DB.students.filter(s=>s.status==='Active').map(s=>({id:s.id,registered:s.registered,paidVenmo:!!s.paidVenmo,omit:!!s.omitFromReg}))};
+  months.forEach((m,i)=>{
+    const logged=Object.values(pays[m]||{}).reduce((a,x)=>a+x.amt,0);rev.direct[i]+=logged;
+    const h=snaps[m];if(!h)return;const st=h.students||[];
     rev.tuition[i]+=st.filter(x=>x.registered==='Yes'&&!x.paidVenmo&&!x.omit).length*(+h.fee||0);
-    // Paid you directly: use logged payments when there are any for the month, else an estimate at the Town rate
-    if(!directLogged.has(m))rev.direct[i]+=st.filter(x=>x.registered==='Yes'&&x.paidVenmo&&!x.omit).length*(+h.fee||0);
+    const unlogged=st.filter(x=>x.registered==='Yes'&&x.paidVenmo&&!x.omit&&!(paidIds[m]&&paidIds[m].has(String(x.id)))).length;
+    rev.direct[i]+=unlogged*(directRate||+h.fee||0);
+    if(unlogged)(L_est[m]=(L_est[m]||0)+unlogged);
   });
   (DB.testFees||[]).forEach(f=>{if(!f.paid)return;const e=DB.testEvents.find(x=>x.id===f.eventId);add('tests',f.datePaid||(e&&e.date),e?e.fee:0);});
   (DB.gearOrders||[]).forEach(o=>{if(o.paid&&o.hsCancelled!=='cancelled')add('gear',o.paidDate||o.date,o.amount);});
@@ -19858,7 +19875,7 @@ function plLedger(n){
   const expenses=months.map((_,i)=>vendor[i]+helpers[i]);
   const net=months.map((_,i)=>income[i]-expenses[i]);
   const missing=months.filter(m=>!snaps[m]&&m<localToday().slice(0,7));
-  return {months,rev,income,vendor,helpers,expenses,net,missing};
+  return {months,rev,income,vendor,helpers,expenses,net,missing,est:L_est,directRate,snaps};
 }
 function plChart(L){
   const W=760,H=250,x0=46,y0=18,ch=H-y0-34,n=L.months.length,band=(W-x0-10)/n,bw=Math.min(46,band*.56);
@@ -19879,11 +19896,11 @@ function plChart(L){
 function renderPL(){
   const el=$('rev-chart-area');if(!el)return;
   const L=plLedger(_plRange);
-  const tot=a=>a.reduce((x,y)=>x+y,0);
+  const tot=a=>a.reduce((x,y)=>x+y,0);const curM=plMonthOf({month:(DB.scoreboard||{}).label});
   const money=v=>(v<0?'−$':'$')+Math.abs(Math.round(v)).toLocaleString('en-US');
   const curYm=localToday().slice(0,7),partial=L.months[L.months.length-1]===curYm;
   const last=L.months.length-1-(partial?1:0),prev=last-1;
-  const colLbl=m=>bizLabel(m)+(m===curYm?' (so far)':'')+(L.missing.includes(m)?' *':'');
+  const colLbl=m=>bizLabel(m)+(m===curYm?' (so far)':'')+(L.missing.includes(m)?' *':'')+(L.est[m]?' ~':'');
   const curNet=L.net[last],avgNet=tot(L.net.slice(0,last))/Math.max(1,last);
   const streams=PL_SRC.filter(([k])=>tot(L.rev[k])>0);
   const cols=L.months;
@@ -19907,7 +19924,7 @@ function renderPL(){
       <tr style="font-weight:700;border-top:2px solid var(--border-strong);"><td>Net</td>${L.net.map(v=>cell(v,true)).join('')}<td style="text-align:right;${tot(L.net)<0?'color:var(--red);':''}">${money(tot(L.net))}</td></tr>
     </tbody></table></div>
     <div style="font-size:11.5px;color:var(--ink-muted);margin-top:8px;line-height:1.5;">
-      ${partial?bizLabel(curYm)+' is still in progress, so the tiles show '+bizLabel(L.months[last])+', the last full month. ':''}Town registration = registered students × your $${(+((DB.scoreboard||{}).fee)||31.5).toFixed(2)} share, from that month's roster snapshot. Direct registration uses payments you logged, or the same rate when none were logged.
+      ${partial?bizLabel(curYm)+' is still in progress, so the tiles show '+bizLabel(L.months[last])+', the last full month. ':''}Registration counts in the month it's for. Town = registered students × your $${(+((DB.scoreboard||{}).fee)||31.5).toFixed(2)} share. Direct = the Venmo/Zelle payments you logged, each counted once even when it covers siblings${Object.keys(L.est).length?`; months marked ~ also include ${Object.values(L.est).reduce((a,b)=>a+b,0)} direct-pay student${Object.values(L.est).reduce((a,b)=>a+b,0)!==1?'s':''} with no logged payment, estimated at ${L.directRate?'your average of $'+L.directRate.toFixed(2)+' per student':'the Town rate'}`:''}.${L.snaps[curM]&&L.snaps[curM].live?' This month uses the roster as it is today.':''}
       ${L.missing.length?`<br><b style="color:var(--amber);">* No roster snapshot for ${L.missing.map(bizLabel).join(', ')}</b>, so Town and direct registration aren't counted for ${L.missing.length>1?'those months':'that month'}. Snapshots now save automatically at the end of each month.`:''}
     </div></div>`;
   if(typeof _bizLeads!=='undefined'&&_bizLeads===null&&typeof supa!=='undefined'){
