@@ -9724,6 +9724,27 @@ async function bdaySend(id,silent){
   else if(!silent)toast('Couldn\'t send — check the Gmail connection.');
   return ok;
 }
+// Preview first: shows exactly who gets it and what it says, then Send.
+function bdayPreview(id){
+  const b=bdayCfg();const s=DB.students.find(x=>x.id===id);if(!s)return;
+  const x=Object.assign({s},bdayNext(s,localDateOffset(-3)));
+  if(!x.date){toast('No birthday on file for '+s.first+'.');return;}
+  const to=bdayEmails(s);
+  if(!to.length){toast('No email on file for '+s.first+'\'s family.');return;}
+  const esc=v=>String(v).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  UX.panel('🎂 Birthday email preview',`
+    <div style="font-size:13px;color:var(--ink-muted);margin-bottom:10px;">${esc(s.first)} turns ${esc(x.turns||'')} on ${fmtFull(x.date)}. Nothing is sent until you press Send.</div>
+    <div class="ux-card" style="padding:0;overflow:hidden;">
+      <div style="padding:10px 14px;font-size:12.5px;border-bottom:1px solid var(--border);"><b>To:</b> ${to.map(esc).join(', ')}</div>
+      <div style="padding:10px 14px;font-size:13px;border-bottom:1px solid var(--border);"><b>Subject:</b> ${esc(bdayFill(b.subject,x))}</div>
+      <div style="padding:14px;font-size:14px;line-height:1.6;white-space:pre-wrap;">${esc(bdayFill(b.body,x))}</div>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:14px;">
+      <button class="btn" style="flex:1;" onclick="UX.closePanel()">Cancel</button>
+      <button class="btn primary" style="flex:2;" id="bday-send-btn" onclick="this.disabled=true;this.textContent='Sending…';bdaySend(${s.id}).then(ok=>{if(ok)UX.closePanel();else{this.disabled=false;this.textContent='✉ Send';}})">✉ Send</button>
+    </div>
+    <div style="font-size:12px;color:var(--ink-muted);margin-top:8px;">Want different wording? Change the template in birthday settings — it applies to every birthday email.</div>`);
+}
 // Auto mode: when the CRM opens, send to anyone whose birthday is today or was in the last 2 days.
 let _bdayAutoRan=false;
 async function bdayAutoSend(){
@@ -9755,7 +9776,7 @@ function renderBirthdays(){
       <div style="width:38px;height:38px;border-radius:12px;background:${x.away===0?'rgba(22,163,74,.12)':'var(--brand-soft,rgba(47,43,217,.08))'};display:grid;place-items:center;font-size:18px;flex:0 0 auto;">🎂</div>
       <div style="flex:1;min-width:0;"><div style="font-weight:600;font-size:13px;">${x.s.first} ${x.s.last} <span style="color:var(--ink-muted);font-weight:400;">· turns ${x.turns}</span></div>
       <div style="font-size:12px;color:var(--ink-muted);">${when(x)} · ${x.s.group}</div></div>
-      ${sent?'<span class="badge badge-green">Email sent ✓</span>':canSend?`<button class="btn small" onclick="bdaySend(${x.s.id})">✉ Send birthday email</button>`:''}
+      ${sent?'<span class="badge badge-green">Email sent ✓</span>':canSend?`<button class="btn small" onclick="bdayPreview(${x.s.id})">✉ Send birthday email</button>`:''}
     </div>`;}).join('');
   const modeLbl={off:'Off',manual:'One tap — I press Send',auto:'Automatic — sends on the birthday'};
   el.innerHTML=`<div class="card" style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius,14px);padding:14px 16px;margin-bottom:20px;box-shadow:var(--shadow);">
