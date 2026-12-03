@@ -11,7 +11,7 @@
 //   submit-shop  {token, lines:[{itemId, qty, opts, studentId}], studentId?, note, surprise?, freeGift?:{studentId, opts}, replaces?}
 //   buddy-info   {ref}                  → public: is this family's Bring-a-Buddy invite open? (no sign-in)
 //   buddy-submit {ref, parentName, email, phone, kids:[{name, age}], note} → public: a friend signs up; lands in the CRM as a prospect
-//   cancel-shop  {token, orderId}  → cancels the family's own Holiday Shop order before the deadline  → Holiday Shop order (checked against the view's catalog)
+//   cancel-shop  {token, orderId}  → cancels the family's own shop order (Holiday Shop: before the deadline; year-round Gear Shop: within 24 hours)  → Holiday Shop order (checked against the view's catalog)
 //
 // Staff ops (CRM session in Authorization header, owner/authorized users only):
 //   staff-publish {guardians:[…], views:[{id,data}], familyIds:[…], site?:{holidayShop:{live,until,title}}}   → sync access list and family views
@@ -201,12 +201,26 @@ async function familiesFor(gs) {
     const pc = mine.find(i => i.kind === 'contact' && i.status === 'new' && i.email === g.email);
     out.contactPending = pc ? pc.payload.next : null;
     out.guardianPending = mine.filter(i => i.kind === 'guardian' && i.status === 'new').map(i => ({ name: i.payload.next.name, email: i.payload.next.email }));
-    if (out.shop) out.shop = Object.assign({}, out.shop, { closed: today > out.shop.deadline });
+    if (out.shop) out.shop = Object.assign({}, out.shop, { closed: !shopIsOpen(out.shop, today) });
     if (out.buddy) out.buddy = buddyOpen(out.buddy) ? Object.assign({}, out.buddy, { ref: buddyRef(g.family_id) }) : null;
-    out.shopOrders = mine.filter(i => i.kind === 'shop' && i.status !== 'dismissed' && i.status !== 'cancelled' && (!out.shop || (i.payload || {}).shopId === out.shop.id))
-      .map(i => ({ id: i.id, at: i.created_at, studentName: i.payload.studentName || '', total: i.payload.total, lines: i.payload.lines || [], note: i.payload.note || '', surprise: !!i.payload.surprise, changed: !!i.payload.replaces }));
+    // Recent orders from any shop (a Holiday order waiting for pickup still shows once the Gear Shop opens).
+    const since = new Date(Date.now() - 60 * 864e5).toISOString();
+    out.shopOrders = mine.filter(i => i.kind === 'shop' && i.status !== 'dismissed' && i.status !== 'cancelled' && (((out.shop && (i.payload || {}).shopId === out.shop.id)) || String(i.created_at) >= since))
+      .map(i => ({ id: i.id, at: i.created_at, title: i.payload.title || '', studentName: i.payload.studentName || '', total: i.payload.total, lines: i.payload.lines || [], note: i.payload.note || '', surprise: !!i.payload.surprise, changed: !!i.payload.replaces, canChange: shopCanChange(i, out.shop, today) }));
     return out;
   }).filter(Boolean);
+}
+
+
+// Shops: the Holiday Shop closes on its deadline; the year-round Gear Shop has none.
+// Gear Shop orders can be changed or cancelled for 24 hours, then they're Sensei's to order.
+const SHOP_CHANGE_HOURS = 24;
+function shopIsOpen(shop, today) { return !!shop && (!shop.deadline || today <= shop.deadline); }
+function shopCanChange(row, shop, today) {
+  if (!row || !shop || ['cancelled', 'dismissed'].includes(row.status)) return false;
+  if ((row.payload || {}).shopId !== shop.id) return false;
+  if (shop.deadline) return today <= shop.deadline;
+  return Date.now() - Date.parse(row.created_at) < SHOP_CHANGE_HOURS * 3600e3;
 }
 
 // ── Devices: alert the guardian by email the first time a new device signs in ──
@@ -415,16 +429,16 @@ async function parentOps(op, body, event) {
     const v = (await rows('portal_views?id=eq.' + enc(row.family_id) + '&select=data'))[0];
     const shop = v && v.data && v.data.shop;
     const today = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
-    if (!shop || today > shop.deadline) return json(400, { error: 'Orders closed on ' + longDate((shop || {}).deadline || today) + '. Message Sensei Brandon to change your order.' });
+    if (!shopCanChange(row, shop, today)) return json(400, { error: shop && shop.deadline && (row.payload || {}).shopId === shop.id ? 'Orders closed on ' + longDate(shop.deadline) + '. Message Sensei Brandon to change your order.' : 'This order is already with Sensei Brandon. Message him if you need to change it.' });
     const p = row.payload || {};
     await write('PATCH', 'portal_inbox?id=eq.' + row.id, { status: 'cancelled', handled_at: now() });
     await write('POST', 'portal_inbox', { family_id: row.family_id, email: sess.e, kind: 'shop-cancel', student_id: row.student_id, payload: { orderId: row.id, reason: 'cancelled', total: p.total, studentName: p.studentName || '', title: p.title || '' }, status: 'new', created_at: now() });
     await log('shop_cancel', sess.e, row.family_id, ip);
     try {
-      await sendEmail(sess.e, 'Your NMA ' + (p.title || 'Holiday Shop') + ' order was cancelled',
-        'Hi there,\n\nYour order for ' + (p.studentName || 'your student') + ' ($' + (+p.total || 0).toFixed(2) + ') has been cancelled. If you already paid, Sensei Brandon will refund you.\n\nChanged your mind? You can place a new order in your family portal until ' + longDate(shop.deadline) + ': ' + PORTAL_URL + '\n\nSensei Brandon\nNoble\'s Martial Arts');
-      await sendEmail(S.OWNER_EMAIL, '[NMA Portal] Holiday order CANCELLED — ' + (p.studentName || '') + ' — $' + (+p.total || 0).toFixed(2),
-        'A family cancelled their Holiday Shop order (portal order #' + row.id + ').\nIf they already paid, a refund is due. The CRM marks the Gear Order cancelled the next time it checks the portal.\n\nFrom: ' + sess.e, sess.e);
+      await sendEmail(sess.e, 'Your NMA ' + (p.title || 'shop') + ' order was cancelled',
+        'Hi there,\n\nYour order for ' + (p.studentName || 'your student') + ' ($' + (+p.total || 0).toFixed(2) + ') has been cancelled. If you already paid, Sensei Brandon will refund you.\n\nChanged your mind? You can place a new order in your family portal' + (shop.deadline ? ' until ' + longDate(shop.deadline) : '') + ': ' + PORTAL_URL + '\n\nSensei Brandon\nNoble\'s Martial Arts');
+      await sendEmail(S.OWNER_EMAIL, '[NMA Portal] ' + (p.title || 'Shop') + ' order CANCELLED — ' + (p.studentName || '') + ' — $' + (+p.total || 0).toFixed(2),
+        'A family cancelled their ' + (p.title || 'shop') + ' order (portal order #' + row.id + ').\nIf they already paid, a refund is due. The CRM marks the Gear Order cancelled the next time it checks the portal.\n\nFrom: ' + sess.e, sess.e);
     } catch (e) { /* cancelled either way */ }
     return json(200, { ok: true });
   }
@@ -447,7 +461,7 @@ async function parentOps(op, body, event) {
     const shop = r.view.shop;
     if (!shop || !Array.isArray(shop.items)) return json(400, { error: 'The shop isn\'t open for your family.' });
     const today = new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
-    if (today > shop.deadline) return json(400, { error: 'closed', message: 'Holiday orders closed on ' + longDate(shop.deadline) + '.' });
+    if (!shopIsOpen(shop, today)) return json(400, { error: 'closed', message: 'Orders closed on ' + longDate(shop.deadline) + '.' });
     const recent = await rows('portal_log?event=eq.shop_order&email=eq.' + enc(sess.e) + '&at=gt.' + enc(new Date(Date.now() - 3600e3).toISOString()) + '&select=id');
     if (recent.length >= 6) return json(429, { error: 'You\'ve placed several orders this hour. Message Sensei Brandon if you need to change one.' });
     const lines = [];
@@ -514,7 +528,7 @@ async function parentOps(op, body, event) {
     const surprise = body.surprise === true;
     const note = str(body.note, 500).trim();
     const old = body.replaces ? await ownShopOrder(body.replaces) : null;
-    if (body.replaces && (!old || old.family_id !== r.g.family_id)) return json(400, { error: 'The order you were changing can\'t be changed any more. Please refresh and try again.' });
+    if (body.replaces && (!old || old.family_id !== r.g.family_id || !shopCanChange(old, shop, today))) return json(400, { error: 'The order you were changing can\'t be changed any more. Please refresh and try again.' });
     const names = Object.values(kids).map(k => k.first);
     const studentName = names.length > 1 ? names.slice(0, -1).join(', ') + ' & ' + names[names.length - 1] : (r.s.first + (r.s.last ? ' ' + r.s.last : ''));
     const made = await write('POST', 'portal_inbox', { family_id: r.g.family_id, email: sess.e, kind: 'shop', student_id: String(r.s.id), payload: { shopId: shop.id, title: shop.title, studentName, studentIds: Object.keys(kids), lines, total, note, surprise, parentName: r.g.name || '', replaces: old ? old.id : null }, status: 'new', created_at: now() }, 'return=representation');
@@ -537,7 +551,7 @@ async function parentOps(op, body, event) {
       await sendEmail(sess.e, 'Your ' + (old ? 'updated ' : '') + 'NMA ' + shop.title + ' order — $' + total.toFixed(2),
         'Hi there,\n\n' + (old ? 'Your order has been updated — this replaces your earlier one. ' : 'Thanks for your order! ') + 'Here\'s what you ordered' + (multi ? '' : ' for ' + r.s.first) + ':\n\n' + list + '\n\nTotal: $' + total.toFixed(2) + '\n\n' +
         'Please pay with one of these and include "' + (names.join(' & ') + ' ' + lastName).trim() + '" in the note:\n' + ways.join('\n') + '\n\n' +
-        'Pickup: ' + shop.pickup + '.' + (surprise ? ' 🎁 You asked us to keep it a surprise — Sensei will bag it and hand it to a grown-up, not to your student.' : '') + ' Your order also shows in your family portal: ' + PORTAL_URL + '\n\nNeed to change something? Just reply to this email.\n\nSensei Brandon\nNoble\'s Martial Arts');
+        'Pickup: ' + (shop.pickup || 'at class') + '.' + (surprise ? ' 🎁 You asked us to keep it a surprise — Sensei will bag it and hand it to a grown-up, not to your student.' : '') + ' Your order also shows in your family portal: ' + PORTAL_URL + '\n\nNeed to change something? Just reply to this email.\n\nSensei Brandon\nNoble\'s Martial Arts');
       await sendEmail(S.OWNER_EMAIL, '[NMA Portal] ' + (surprise ? '🎁 SURPRISE · ' : '') + (old ? 'CHANGED ' : '') + shop.title + ' order — ' + studentName + ' — $' + total.toFixed(2),
         list + '\n\nTotal: $' + total.toFixed(2) + (note ? '\nNote: ' + note : '') + '\n\nFrom: ' + (r.g.name || '') + ' <' + sess.e + '>\nStudents: ' + Object.values(kids).map(k => k.first + ' (' + k.group + ')').join(', ') + (old ? '\n\nThis replaces portal order #' + old.id + ' ($' + (+(old.payload || {}).total || 0).toFixed(2) + ').' : '') + '\n\nIt will appear in Gear Orders the next time the CRM checks the portal.', sess.e);
     } catch (e) { /* the order is saved either way */ }

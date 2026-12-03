@@ -17686,17 +17686,17 @@ async function portalImportShopOrders(list,notify){
     DB.gearOrders.unshift({
       id:Date.now()+added,date:String(it.created_at).slice(0,10),
       studentId:s?s.id:null,studentName:(p.studentIds||[]).length>1?(p.studentName+(s&&s.last?' '+s.last:'')):(s?s.first+' '+s.last:(p.studentName||'')),
-      orderType:HOLIDAY_SHOP.title,amount:+p.total||0,
+      orderType:p.title||HOLIDAY_SHOP.title,amount:+p.total||0,
       details:(p.surprise?'🎁 SURPRISE — hand to a grown-up | ':'')+lines.map(l=>l.deal?l.name+' −$'+(-l.price):l.qty+'× '+l.name+(l.optText?' ('+l.optText+')':'')+((p.studentIds||[]).length>1&&l.studentName?' for '+l.studentName:'')+' — '+(l.gift?'FREE':'$'+(l.price*l.qty))).join('; ')+(p.note?' | Note: '+p.note:''),
       notes:(p.surprise?'🎁 SURPRISE: bag it and hand it to a grown-up, not the student. ':'')+'Family portal order by '+(p.parentName||it.email||''),
-      paymentMethod:'Unpaid',paid:false,catalogKey:HOLIDAY_SHOP.id,sourceSheet:'Family Portal',sourceId:src,lines,parentName:p.parentName||it.email||'',surprise:!!p.surprise
+      paymentMethod:'Unpaid',paid:false,catalogKey:p.shopId||HOLIDAY_SHOP.id,sourceSheet:'Family Portal',sourceId:src,lines,parentName:p.parentName||it.email||'',surprise:!!p.surprise
     });
     added++;
   });
   if(added)save();
   for(const it of list){try{await portalCall('staff-inbox-mark',{id:it.id,status:'accepted'});}catch(e){}}
   if(added){
-    if(notify)toast(added+' Holiday Shop order'+(added!==1?'s':'')+' from the family portal — added to Gear Orders.');
+    if(notify)toast(added+' shop order'+(added!==1?'s':'')+' from the family portal — added to Orders.');
     if(typeof renderGearOrders==='function'&&$('page-gearorders')?.classList.contains('active'))renderGearOrders();
   }
 }
@@ -17748,7 +17748,7 @@ async function portalImportShopCancels(list,notify){
   if(n)save();
   for(const it of list){try{await portalCall('staff-inbox-mark',{id:it.id,status:'accepted'});}catch(e){}}
   if(n){
-    if(notify)toast('Holiday Shop: '+msgs.join(' · '));
+    if(notify)toast('Portal shop: '+msgs.join(' · '));
     if($('page-gearorders')?.classList.contains('active'))renderGearOrders();
     if($('page-holidayshop')?.classList.contains('active'))renderHolidayShop();
   }
@@ -19377,7 +19377,7 @@ function ordAll(){
     if(!stage)stage=o.archived?'handed':(o.vendorLinks&&o.vendorLinks.length)?'ordered':(o.date&&o.date<old&&o.paid)?'handed':'new';
     const st=ordShortTitle(o.orderType);
     out.push({key,kind:shop?'shop':'gear',ref:o,id:o.id,date:o.date||'',student:o.studentName||'',studentId:o.studentId,parent:o.parentName||'',
-      title:shop?'Holiday Shop':st.title,sub:shop?(o.lines||[]).map(l=>(l.qty>1?l.qty+'× ':'')+l.name).join(', '):(st.sub||String(o.details||'').slice(0,90)),
+      title:shop?(/gear shop/i.test(o.orderType||'')?'Gear Shop':'Holiday Shop'):st.title,sub:shop?(o.lines||[]).map(l=>(l.qty>1?l.qty+'× ':'')+l.name).join(', '):(st.sub||String(o.details||'').slice(0,90)),
       amount:+o.amount||0,paid:!!o.paid,stage,vendor:DB.orderVendors[key]||ordGuessVendor(o),cost:(o.vendorLinks||[]).reduce((a,v)=>a+(+v.cost||0),0)});
   });
   (DB.apparelOrders||[]).forEach(o=>{
@@ -19505,12 +19505,12 @@ function renderOrders(){
   else if(_ordStage!=='all')list=list.filter(o=>o.stage===_ordStage);
   const q=_ordQ.toLowerCase().trim();
   if(q)list=list.filter(o=>(o.student+' '+o.parent+' '+o.title+' '+o.sub+' '+o.vendor).toLowerCase().includes(q));
-  const kinds=[['all','All'],['gear','Gear & weapons'],['apparel','Apparel'],['shop','Holiday Shop'],['walkin','Walk-in']];
+  const kinds=[['all','All'],['gear','Gear & weapons'],['apparel','Apparel'],['shop','Portal shop'],['walkin','Walk-in']];
   const stages=[['open','Open'],['new','New'],['ordered','Ordered'],['arrived','Arrived'],['handed','Handed out'],['unpaid','Unpaid'],['all','Everything']];
   const kCount=k=>(k==='all'?all:all.filter(o=>o.kind===k)).filter(o=>o.stage!=='handed').length;
   const scrollY=document.querySelector('.main')?.scrollTop;
   const searchFocused=document.activeElement&&document.activeElement.id==='ord-q';
-  pg.innerHTML=`<div class="ux-hero"><div><div class="hi">Orders</div><div class="sub">${open.length} open · ${UX.money(owed)} unpaid · gear, apparel, Holiday Shop and walk-in sales together</div></div>
+  pg.innerHTML=`<div class="ux-hero"><div><div class="hi">Orders</div><div class="sub">${open.length} open · ${UX.money(owed)} unpaid · gear, apparel, portal shop and walk-in sales together</div></div>
     <div style="display:flex;gap:8px;"><button class="btn primary" onclick="ordVendorBuilder()">🧾 Build vendor order</button><button class="ux-dots" onclick="event.stopPropagation();UX.menu(this,[['🎁 Ready to hand out',()=>ordHandOut()],['↻ Sync gear sheets',()=>{syncGearSheets().then(()=>renderOrders());}],['↻ Sync apparel (Jotform)',()=>{syncApparelOrders().then(()=>renderOrders());}],['💸 Match payments from Gmail',()=>{nav('gearorders');setTimeout(()=>pmScanGmail(),200);}],['+ Add gear order',()=>openAddGearOrder()],['🛍 Classic Gear Orders page',()=>nav('gearorders')],['👕 Classic Apparel page',()=>nav('apparel')]])">⋯</button></div></div>
     <div class="ux-tiles">
       <button class="ux-tile ${cnt('new')?'warn':''}" onclick="ordSetStageFilter('new')"><div class="l">To order</div><div class="v">${cnt('new')}</div><div class="s">Not ordered from a vendor yet</div></button>
@@ -19944,6 +19944,134 @@ function plSafetySnapshot(){
   const baseRev=renderRevenue;
   renderRevenue=function(){const r=baseRev.apply(this,arguments);try{renderPL();}catch(e){console.warn('[P&L]',e);}return r;};
   setTimeout(()=>{try{if(typeof _initComplete!=='undefined'&&_initComplete)plSafetySnapshot();}catch(e){}},8000);
+})();
+</script>
+
+<script>
+// ══════════════════════════════════════════════════════
+// PORTAL GEAR SHOP (Dec 2026): year-round ordering in the Family Portal for
+// Purple Belt packages, weapons, sparring gear and train-at-home equipment.
+// Replaces the Google Forms. Uses the same checkout and order import as the
+// Holiday Shop, with no deadline: families can change or cancel for 24 hours.
+// While the Holiday Shop is open for a family, that's the one they see.
+// ══════════════════════════════════════════════════════
+const GS_GEAR_OPTS=[
+  {k:'headgear',label:'Headgear color',choices:HS_HEADGEAR},
+  {k:'gloves',label:'Gloves color',choices:['Red/Black','Black/Green']},
+  {k:'shins',label:'Shin guard color',choices:['Black','Red','Blue','White']},
+  {k:'mouth',label:'Mouthpiece color',choices:HS_MOUTH},
+  {k:'case',label:'Mouthpiece case color',choices:HS_CASE}];
+const GS_UNI={k:'uni',label:'Uniform size',choices:HS_UNI_SIZES};
+const GS_BAG={k:'bag',label:'Duffle bag',choices:HS_DUFFLE};
+const GS_WPN={k:'weapon',label:'Weapon',choices:['Nunchaku','Escrima']};
+const GS_PKG_FULL='Full package — sparring gear, uniform, weapon + duffle bag';
+const GS_PKG_NOBAG='Without the duffle bag — sparring gear, uniform + weapon';
+function gsPkg(id,name,price,detail,opts,group,badge){return {id,cat:'packages',group,vendor:'Century',name,price,detail,badge:badge||'',img:'/shop-img/spar-set.jpg',opts};}
+const GEAR_SHOP_BASE={
+  id:'gear-shop',title:'NMA Gear Shop',deadline:'',pickup:'at class once it arrives',
+  intro:'Purple Belt packages, weapons, sparring gear and training equipment — order any time.',
+  sizingNote:'Sensei Brandon picks the right size for gear, uniforms and weapons — you just choose colors.',
+  cats:[{id:'packages',label:'Purple Belt Packages',icon:'🟣',note:'Everything your student needs at Purple Belt. Pick the package, then choose colors.'},
+        {id:'weapons',label:'Weapons',icon:'🥢'},
+        {id:'sparring',label:'Sparring Gear',icon:'🥊',note:'Replace a single piece or upgrade. Upgrades aren\'t in the standard set but are approved for class.'},
+        {id:'home',label:'Train at Home',icon:'🏠'}],
+  items:[
+    gsPkg('pkg-a','Purple Belt Package A — Nunchaku or Escrima',155,'Sparring gear set, NMA uniform, nunchaku or escrima, and a C-Gear duffle bag.',[GS_WPN].concat(GS_GEAR_OPTS,[GS_BAG,GS_UNI]),GS_PKG_FULL,'Most popular'),
+    gsPkg('pkg-a-bo','Purple Belt Package A — Bo Staff',175,'Sparring gear set, NMA uniform, bo staff, and a C-Gear duffle bag.',GS_GEAR_OPTS.concat([GS_BAG,GS_UNI]),GS_PKG_FULL),
+    gsPkg('pkg-c','Purple Belt Package C — Nunchaku or Escrima',125,'Sparring gear set, NMA uniform, and nunchaku or escrima.',[GS_WPN].concat(GS_GEAR_OPTS,[GS_UNI]),GS_PKG_NOBAG),
+    gsPkg('pkg-c-bo','Purple Belt Package C — Bo Staff',145,'Sparring gear set, NMA uniform, and a bo staff.',GS_GEAR_OPTS.concat([GS_UNI]),GS_PKG_NOBAG),
+    {id:'gs-chux',cat:'weapons',vendor:'Century',name:'Foam Nunchaku',price:10,detail:'Safe for practice in class and at home.',img:'/shop-img/foam-chux.jpg',opts:[{k:'length',label:'Length',choices:['8"','12"']},{k:'color',label:'Color',choices:['Black','Blue','Red']}]},
+    {id:'gs-escrima',cat:'weapons',vendor:'Century',name:'Rattan Escrima Stick',price:10,detail:'Peeled rattan. Escrima are used in pairs, so most families order 2.',img:'/shop-img/escrima.jpg',opts:[{k:'length',label:'Length',choices:['26"','28"']}]},
+    {id:'gs-bo',cat:'weapons',vendor:'Century',name:'Bo Staff',price:30,detail:'Sensei picks the right length for your student.',opts:[]},
+    {id:'gs-wood-chux',cat:'weapons',vendor:'Infinity',name:'Wood Chux',price:14,detail:'Natural poplar, 12" handles.',img:'/shop-img/wood-chux.jpg',opts:[]},
+    {id:'gs-chrome-chux',cat:'weapons',vendor:'Infinity',name:'Custom Chrome Chux',price:25,detail:'Built to order in your color.',img:'/shop-img/chrome-chux.jpg',opts:[{k:'color',label:'Color',choices:HS_CHROME('Sparkle')}]},
+    {id:'gs-chrome-bo',cat:'weapons',vendor:'Infinity',name:'Custom Chrome Bo Staff',price:50,detail:'Built to order in your color.',img:'/shop-img/chrome-bo.jpg',opts:[{k:'color',label:'Color',choices:HS_CHROME('Glitter')}]},
+  ]
+};
+// Sparring gear and train-at-home items come straight from the Holiday Shop list (same products and photos).
+HOLIDAY_SHOP.items.filter(i=>i.cat==='sparring'||i.cat==='home').forEach(i=>{
+  const c=Object.assign({},i);delete c.deal;delete c.badge;GEAR_SHOP_BASE.items.push(c);
+});
+function gearShopCfg(){
+  const c=portalCfg();
+  if(!c.gearShop||typeof c.gearShop!=='object'){
+    // Starts in preview with Sensei's own family, so parents see nothing until it's switched on.
+    c.gearShop={mode:'preview',families:(DB.families||[]).filter(f=>/\bnoble\b/i.test(f.name||'')).map(f=>f.id),hidden:['rebreak'],prices:{},pickup:GEAR_SHOP_BASE.pickup};
+  }
+  const g=c.gearShop;
+  if(!Array.isArray(g.families))g.families=[];
+  if(!Array.isArray(g.hidden))g.hidden=[];
+  if(!g.prices||typeof g.prices!=='object')g.prices={};
+  return g;
+}
+function gearShopCatalog(){
+  const g=gearShopCfg(),off=g.hidden.map(String);
+  return Object.assign({},GEAR_SHOP_BASE,{pickup:g.pickup||GEAR_SHOP_BASE.pickup,
+    items:GEAR_SHOP_BASE.items.filter(i=>!off.includes(i.id)).map(i=>g.prices[i.id]>0?Object.assign({},i,{price:+g.prices[i.id]}):i)});
+}
+function gearShopFor(f){
+  const g=gearShopCfg();
+  if(!(g.mode==='live'||(g.mode==='preview'&&g.families.map(String).includes(String(f.id)))))return null;
+  return Object.assign(gearShopCatalog(),{preview:g.mode==='preview',closed:false});
+}
+(function(){
+  // The family sees the Holiday Shop while it's open for them; otherwise the Gear Shop when it's on.
+  const baseFor=portalShopFor;
+  portalShopFor=function(f){
+    const hol=baseFor(f);
+    if(hol&&!hol.closed)return hol;
+    return gearShopFor(f)||hol;
+  };
+})();
+function gsOrders(){return (DB.gearOrders||[]).filter(o=>o.catalogKey===GEAR_SHOP_BASE.id&&!o.hsCancelled);}
+function gsSet(k,v){gearShopCfg()[k]=v;save();portalPublish(true).catch(()=>{});}
+function gsToggleItem(id,on){const g=gearShopCfg();g.hidden=g.hidden.filter(x=>x!==id);if(!on)g.hidden.push(id);save();portalPublish(true).catch(()=>{});}
+function gsPrice(id,v){const g=gearShopCfg();v=Math.round((+v||0)*100)/100;const base=(GEAR_SHOP_BASE.items.find(i=>i.id===id)||{}).price;if(!v||v===base)delete g.prices[id];else g.prices[id]=v;save();portalPublish(true).catch(()=>{});}
+function gsToggleFam(id,on){const g=gearShopCfg();const a=g.families.map(String).filter(x=>x!==String(id));if(on)a.push(String(id));g.families=a;save();portalPublish(true).catch(()=>{});gsPanel();}
+function gsMode(m){
+  if(m==='live'&&!confirm('Turn the Gear Shop on for every family with portal access?\n\nNo email is sent. Families see a Gear Shop card next time they open the portal.'))return gsPanel();
+  gsSet('mode',m);gsPanel();if(currentPageIs('orders'))renderOrders();
+}
+function gsPanel(){
+  const g=gearShopCfg(),off=g.hidden.map(String);
+  const fams=(DB.families||[]).filter(f=>(f.contacts||[]).some(c=>c.portal)).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+  const hsOpen=localToday()<=HOLIDAY_SHOP.deadline&&portalShopCfg().mode!=='off';
+  const orders=gsOrders(),open=orders.filter(o=>!o.archived);
+  const modeLabel={off:'Off — hidden in the portal',preview:'Preview — only the families checked below',live:'On — every portal family can order'};
+  const cats=GEAR_SHOP_BASE.cats;
+  const itemRow=i=>`<div class="ux-row" style="cursor:default;gap:10px;">
+      <input type="checkbox" ${off.includes(i.id)?'':'checked'} onchange="gsToggleItem('${i.id}',this.checked)" style="width:18px;height:18px;flex:0 0 auto;" aria-label="Offer ${UX.esc(i.name)}">
+      <div class="tx" style="flex:1;min-width:0;"><div class="tt" style="${off.includes(i.id)?'color:var(--ink-muted);text-decoration:line-through;':''}">${UX.esc(i.name)}</div><div class="ts">${UX.esc(i.vendor||'')}${(i.opts||[]).length?' · '+(i.opts||[]).map(o=>o.label.replace(/ color$/i,'')).join(', '):''}</div></div>
+      <span style="display:flex;align-items:center;gap:2px;">$<input class="form-input" type="number" min="0" step="1" value="${g.prices[i.id]||i.price}" style="width:72px;padding:4px 6px;" onchange="gsPrice('${i.id}',this.value)" aria-label="Price for ${UX.esc(i.name)}"></span></div>`;
+  UX.panel('🥋 Portal Gear Shop',`
+    <div style="font-size:13px;color:var(--ink-muted);margin-bottom:10px;line-height:1.5;">Year-round ordering in the Family Portal. Orders land in <b>Orders</b> as unpaid, the same way Holiday Shop orders do, and families can change or cancel for 24 hours. The Google Forms keep working until you retire them.</div>
+    <label class="form-label">Who can see it</label>
+    <select class="form-input" onchange="gsMode(this.value)">${['off','preview','live'].map(m=>`<option value="${m}" ${g.mode===m?'selected':''}>${modeLabel[m]}</option>`).join('')}</select>
+    ${hsOpen&&g.mode!=='off'?`<div style="font-size:12px;color:var(--amber);margin-top:6px;font-weight:600;">The Holiday Shop is open until ${fmtFull(HOLIDAY_SHOP.deadline)}, so families see that instead. The Gear Shop takes over the day after.</div>`:''}
+    ${g.mode==='preview'?`<div style="display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px;font-size:12.5px;">${fams.map(f=>`<label><input type="checkbox" ${g.families.map(String).includes(String(f.id))?'checked':''} onchange="gsToggleFam('${UX.esc(String(f.id))}',this.checked)"> ${UX.esc(f.name)}</label>`).join('')||'<span style="color:var(--ink-muted);">No families have portal access yet.</span>'}</div>`:''}
+    <label class="form-label" style="margin-top:12px;">Pickup line (shown at checkout and in the confirmation email)</label>
+    <input class="form-input" value="${UX.esc(g.pickup||GEAR_SHOP_BASE.pickup)}" onchange="gsSet('pickup',this.value.trim())">
+    <div style="font-size:12.5px;margin:12px 0 4px;">${open.length} open Gear Shop order${open.length!==1?'s':''} · ${UX.money(open.filter(o=>!o.paid).reduce((a,o)=>a+(+o.amount||0),0))} unpaid</div>
+    ${cats.map(c=>`<div class="form-label" style="margin-top:14px;">${c.icon} ${UX.esc(c.label)}</div>${GEAR_SHOP_BASE.items.filter(i=>i.cat===c.id).map(itemRow).join('')}`).join('')}
+    <div style="font-size:12px;color:var(--ink-muted);margin-top:12px;line-height:1.5;">Uncheck an item to hide it (out of stock, discontinued). Price changes apply to new orders only. Kamas aren't listed because they're for Master's Club only; add them later if you want them here.</div>`);
+}
+(function(){
+  // A "Gear Shop" button in the Orders header
+  const base=renderOrders;
+  renderOrders=function(){
+    const r=base.apply(this,arguments);
+    try{
+      const hero=document.querySelector('#page-orders .ux-hero');
+      if(hero&&!hero.querySelector('.gs-btn')){
+        const g=gearShopCfg();
+        const b=document.createElement('button');b.className='btn small gs-btn';b.onclick=gsPanel;
+        b.innerHTML='🥋 Portal Gear Shop <span class="ux-pill '+(g.mode==='live'?'ok':g.mode==='preview'?'warn':'')+'" style="margin-left:4px;">'+(g.mode==='live'?'On':g.mode==='preview'?'Preview':'Off')+'</span>';
+        const slot=hero.lastElementChild&&hero.lastElementChild!==hero.firstElementChild?hero.lastElementChild:hero;
+        slot.insertBefore?slot.insertBefore(b,slot.firstChild):hero.appendChild(b);
+      }
+    }catch(e){console.warn('[Gear Shop]',e);}
+    return r;
+  };
 })();
 </script>
 
