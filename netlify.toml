@@ -24,3 +24,7 @@
 # Family portal: registration reminder emails, daily at 10:05 AM Eastern (15:05 UTC in winter).
 [functions."portal-reminders"]
   schedule = "5 15 * * *"
+
+# Scheduled broadcasts: sends any that are due, every 5 minutes.
+[functions."broadcast-run"]
+  schedule = "*/5 * * * *"

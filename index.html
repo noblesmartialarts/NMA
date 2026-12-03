@@ -20083,4 +20083,238 @@ function gsPanel(){
 })();
 </script>
 
+<script>
+// ══════════════════════════════════════════════════════
+// BROADCAST 2.0 (Dec 2026): templates, who-gets-it list (with exclusions),
+// email + text together, scheduled sends (sent by the server, so the CRM can
+// be closed), and a history of what went out.
+// ══════════════════════════════════════════════════════
+const _bcExclude=new Set();           // student ids left out of this broadcast
+let _bcSched=null;                    // server list of scheduled/sent broadcasts
+const BC_STARTERS=[
+  {id:'st-weather',name:'Class cancelled (weather)',subject:'No class today — weather',html:'<p>Hi there,</p><p>Because of the weather, <b>there is no class today</b>. Stay safe and warm!</p><p>We\'ll see everyone at our next class. Practice your forms at home if you can 🥋</p><p>Sensei Brandon</p>'},
+  {id:'st-noclass',name:'No class (holiday or break)',subject:'Reminder: no class on [date]',html:'<p>Hi there,</p><p>A quick reminder that <b>there is no class on [date]</b> for [holiday/break].</p><p>Classes pick back up on [date]. Enjoy the time off!</p><p>Sensei Brandon</p>'},
+  {id:'st-test',name:'Belt test reminder',subject:'Belt test on [date] — what to bring',html:'<p>Hi there,</p><p>Our <b>belt test is on [date] at [time]</b> at [place].</p><ul><li>Wear a clean uniform and current belt</li><li>Arrive 10 minutes early</li><li>Test fee: $[fee] (Venmo is easiest)</li></ul><p>Families are welcome to watch. Good luck to everyone testing!</p><p>Sensei Brandon</p>'},
+  {id:'st-reg',name:'Registration reminder',subject:'Registration for [month] closes [date]',html:'<p>Hi there,</p><p>Registration for <b>[month]</b> classes closes on <b>[date]</b>. Your registration link is at the bottom of this email.</p><p>Questions? Just reply to this email.</p><p>Sensei Brandon</p>'},
+  {id:'st-event',name:'Event announcement',subject:'[Event name] on [date]',html:'<p>Hi there,</p><p>We\'re excited to announce <b>[event name]</b> on <b>[date] at [time]</b>!</p><p>[What it is and why it\'s fun.]</p><p>[How to sign up.]</p><p>Sensei Brandon</p>'},
+];
+function bcTemplates(){if(!Array.isArray(DB.bcTemplates))DB.bcTemplates=[];return DB.bcTemplates;}
+function bcLoadTemplate(id){
+  const t=bcTemplates().find(x=>x.id===id)||BC_STARTERS.find(x=>x.id===id);if(!t)return;
+  const ed=$('bc-editor'),has=(ed&&ed.textContent.trim())||($('bc-subject')?.value||'').trim();
+  if(has&&!confirm('Replace what you\'ve written with "'+t.name+'"?'))return;
+  if($('bc-subject'))$('bc-subject').value=t.subject||'';
+  if(ed){ed.innerHTML=t.html||'';ed.classList.toggle('empty',!ed.textContent.trim());}
+  if(typeof bcSync==='function')bcSync();
+  if(t.sms!=null&&$('bc-sms-body')){$('bc-sms-body').value=t.sms;bcSmsCount();}
+  const hint=/\[[^\]]+\]/.test((t.subject||'')+(t.html||''));
+  toast('Template loaded'+(hint?' — fill in the [brackets]':'')+'.');
+}
+function bcSaveTemplate(){
+  const subject=($('bc-subject')?.value||'').trim(),html=$('bc-editor')?.innerHTML||'';
+  if(!subject&&!$('bc-editor')?.textContent.trim()){alert('Write something first, then save it as a template.');return;}
+  const name=prompt('Template name:',subject||'My template');if(!name)return;
+  const list=bcTemplates();const ex=list.find(x=>x.name.toLowerCase()===name.trim().toLowerCase());
+  const sms=$('bc-sms-on')?.checked?($('bc-sms-body')?.value||''):null;
+  if(ex){if(!confirm('Replace the template "'+ex.name+'"?'))return;Object.assign(ex,{subject,html,sms,updated:localToday()});}
+  else list.push({id:'t'+Date.now(),name:name.trim(),subject,html,sms,updated:localToday()});
+  save();toast('Template saved.');
+}
+function bcDeleteTemplate(id){const t=bcTemplates().find(x=>x.id===id);if(!t||!confirm('Delete the template "'+t.name+'"?'))return;DB.bcTemplates=bcTemplates().filter(x=>x.id!==id);save();toast('Template deleted.');}
+function bcTemplatesMenu(btn){
+  const mine=bcTemplates();
+  const items=mine.map(t=>['📝 '+t.name,()=>bcLoadTemplate(t.id)]);
+  BC_STARTERS.forEach(t=>items.push(['✨ '+t.name,()=>bcLoadTemplate(t.id)]));
+  items.push(['💾 Save this as a template',bcSaveTemplate]);
+  if(mine.length)items.push(['🗑 Delete a template…',()=>{const n=prompt('Which template? Type its name:\n\n'+mine.map(t=>'• '+t.name).join('\n'));const t=n&&mine.find(x=>x.name.toLowerCase()===n.trim().toLowerCase());if(t)bcDeleteTemplate(t.id);else if(n)alert('No template called "'+n+'".');}]);
+  UX.menu(btn,items);
+}
+// ── Who gets it (and leaving someone out) ──
+(function(){
+  const base=getBroadcastRecipients;
+  getBroadcastRecipients=function(){return base.apply(this,arguments).filter(s=>!_bcExclude.has(s.id));};
+  getBroadcastRecipients._base=base;
+})();
+function bcAllStudents(){return (getBroadcastRecipients._base||getBroadcastRecipients)();}
+function bcSmsTargets(){return famSmsTargets(getBroadcastRecipients());}
+function bcToggleFamily(ids,on){ids.forEach(id=>on?_bcExclude.delete(id):_bcExclude.add(id));updateBroadcastRecipientCount();bcWhoPanel(true);}
+function bcWhoPanel(keepScroll){
+  const all=famEmailTargets(bcAllStudents());
+  const sms=$('bc-sms-on')?.checked;
+  const smsBy={};famSmsTargets(bcAllStudents()).forEach(t=>t.ids.forEach(id=>{smsBy[id]=true;}));
+  // Active students in the chosen groups who have no email on file (they won't get it).
+  const groups=[...document.querySelectorAll('.bc-group-check:checked')].map(c=>c.dataset.group);
+  const noEmail=DB.students.filter(s=>s.status==='Active'&&(groups.includes('all')||groups.includes(s.group))&&!famEmailTargets([s]).length);
+  const on=all.filter(t=>!t.students.every(s=>_bcExclude.has(s.id)));
+  const scroll=document.querySelector('.ux-panel-b')?.scrollTop||0;
+  UX.panel('👥 Who gets this',`
+    <div style="font-size:13px;color:var(--ink-muted);margin-bottom:10px;">${on.length} of ${all.length} famil${all.length!==1?'ies':'y'} will get the email${sms?' (and a text, where they have a mobile number for texts)':''}. Uncheck a family to leave them out of this one.</div>
+    ${all.sort((a,b)=>String(a.students[0].last).localeCompare(String(b.students[0].last))).map(t=>{
+      const ids=t.students.map(s=>s.id),inc=!ids.every(id=>_bcExclude.has(id));
+      const txt=sms&&ids.some(id=>smsBy[id]);
+      return `<label class="ux-row" style="cursor:pointer;gap:10px;"><input type="checkbox" ${inc?'checked':''} onchange="bcToggleFamily([${ids.join(',')}],this.checked)" style="width:18px;height:18px;flex:0 0 auto;">
+        <div class="tx" style="flex:1;min-width:0;"><div class="tt" style="${inc?'':'color:var(--ink-muted);text-decoration:line-through;'}">${UX.esc(famJoinNames(t.students.map(s=>s.first))+' '+(t.students[0].last||''))}</div>
+        <div class="ts">${UX.esc(t.email)} · ${UX.esc([...new Set(t.students.map(s=>s.group))].join(', '))}</div></div>${txt?'<span class="ux-pill info">+ text</span>':''}</label>`;}).join('')||UX.empty('📭','No one selected','Pick a group on the left.')}
+    ${noEmail.length?`<div style="font-size:12.5px;margin-top:12px;padding:10px 12px;border-radius:10px;background:var(--amber-light);color:var(--amber);"><b>No email on file (won't get it):</b> ${noEmail.map(s=>UX.esc(s.first+' '+s.last)).join(', ')}</div>`:''}
+    ${_bcExclude.size?`<button class="btn small" style="margin-top:12px;" onclick="_bcExclude.clear();updateBroadcastRecipientCount();bcWhoPanel(true)">Include everyone again</button>`:''}`);
+  if(keepScroll){const b=document.querySelector('.ux-panel-b');if(b)b.scrollTop=scroll;}
+}
+// ── Text messages ──
+function bcSmsDefault(){const s=($('bc-subject')?.value||'').trim();return s?'NMA: '+s+'. Details are in your email. – Sensei Brandon':'';}
+function bcSmsCount(){
+  const el=$('bc-sms-count');if(!el)return;
+  const b=$('bc-sms-body')?.value||'';const n=bcSmsTargets().length;
+  el.textContent=b.length+' characters'+(b.length>160?' ('+Math.ceil(b.length/153)+' texts each)':'')+' · '+n+' phone'+(n!==1?'s':'');
+}
+function bcSmsToggle(on){
+  const box=$('bc-sms-box');if(box)box.style.display=on?'block':'none';
+  if(on&&$('bc-sms-body')&&!$('bc-sms-body').value.trim())$('bc-sms-body').value=bcSmsDefault();
+  if(on&&!(DB.twilioConfig&&DB.twilioConfig.sid))toast('Texts need Twilio — set it up on the SMS tab.');
+  bcSmsCount();updateBroadcastRecipientCount();
+}
+// ── Render every family's message once (used by Send now and Schedule) ──
+function bcBuild(){
+  if(typeof bcSync==='function')bcSync();
+  const subject=($('bc-subject')?.value||'').trim(),body=($('bc-body')?.value||'').trim();
+  const students=getBroadcastRecipients();const targets=famEmailTargets(students);const html=bcEditorHtml();
+  const emails=(subject&&body)?targets.map(t=>({to:t.email,name:famJoinNames(t.students.map(s=>s.first))+' '+(t.students[0].last||''),text:body+bcFooter(t),html:bcEmailHtml(html,t)})):[];
+  const smsOn=$('bc-sms-on')?.checked,smsBody=($('bc-sms-body')?.value||'').trim();
+  const texts=smsOn&&smsBody?famSmsTargets(students).map(t=>({to:t.phone,name:t.name,body:smsPersonalize(smsBody,t)})):[];
+  return {subject,body,emails,texts,students,smsOn,smsBody};
+}
+function bcCheck(b){
+  if(!b.subject){alert('Please enter a subject.');return false;}
+  if(!b.body){alert('Please enter a message.');return false;}
+  if(b.smsOn&&!b.smsBody){alert('Write the text message, or uncheck "Also send a text".');return false;}
+  if(!b.emails.length&&!b.texts.length){alert('No one to send to. Pick a group on the left.');return false;}
+  const left=((b.subject+' '+b.body+' '+(b.smsOn?b.smsBody:'')).match(/\[(date|time|place|fee|month|event name|holiday\/break|what it is[^\]]*|how to sign up[^\]]*)\]/gi)||[]);
+  if(left.length&&!confirm('The message still has '+[...new Set(left)].join(', ')+' from the template. Send it anyway?'))return false;
+  return true;
+}
+function bcLog(entry){if(!Array.isArray(DB.broadcastLog))DB.broadcastLog=[];DB.broadcastLog.unshift(entry);DB.broadcastLog=DB.broadcastLog.slice(0,60);save();}
+sendBroadcast=async function(){
+  const b=bcBuild();if(!bcCheck(b))return;
+  if(b.emails.length&&!gmailToken){alert('Connect Gmail first on the Emails tab.');return;}
+  if(!confirm('Send now to '+b.emails.length+' famil'+(b.emails.length!==1?'ies':'y')+' by email'+(b.texts.length?' and '+b.texts.length+' by text':'')+'?'))return;
+  const btn=$('bc-send-btn');if(btn){btn.disabled=true;btn.textContent='Sending…';}
+  const prog=$('bc-send-progress');let sent=0,tsent=0;const failed=[];const total=b.emails.length+b.texts.length;
+  const show=()=>{if(prog)prog.innerHTML='<div class="send-progress">Sending… '+(sent+tsent+failed.length)+' / '+total+'</div>';};
+  for(const e of b.emails){const ok=await sendGmailHtml(e.to,b.subject,e.text,e.html);ok?sent++:failed.push(e.name);show();}
+  for(const t of b.texts){
+    let ok=false;try{const r=await fetch('/.netlify/functions/sms',{method:'POST',headers:Object.assign({'Content-Type':'application/json'},crmAuthHeaders()),body:JSON.stringify({to:t.to,body:t.body})});const d=await r.json();ok=r.ok&&!d.error;}catch(x){}
+    ok?tsent++:failed.push(t.name+' (text)');show();
+  }
+  if(btn){btn.disabled=false;btn.textContent='✉ Send Broadcast';}
+  bcLog({at:new Date().toISOString(),subject:b.subject,emails:b.emails.length,emailsSent:sent,texts:b.texts.length,textsSent:tsent,failed,to:b.emails.map(e=>e.name).concat(b.texts.map(t=>t.name+' (text)'))});
+  if(b.texts.length){if(!DB.smsLog)DB.smsLog=[];DB.smsLog.unshift({date:localToday(),body:b.smsBody,sent:tsent,failed:b.texts.length-tsent,count:b.texts.length,recipients:b.texts.map(t=>({name:t.name,phone:t.to,ok:true})),broadcast:true});save();}
+  if(prog)prog.innerHTML='<div class="send-progress" style="background:var(--green-light);border-color:var(--green);color:var(--green);">✓ Sent '+sent+' email'+(sent!==1?'s':'')+(b.texts.length?' · '+tsent+' text'+(tsent!==1?'s':''):'')+(failed.length?' · Failed: '+UX.esc(failed.join(', ')):'')+'</div>';
+  toast('Broadcast sent!');bcRenderHistory();
+};
+sendBroadcast._rich=true;sendBroadcast._fam=true;
+// ── Scheduling ──
+async function bcApi(op,data){
+  const r=await fetch('/.netlify/functions/broadcast',{method:'POST',headers:Object.assign({'Content-Type':'application/json'},crmAuthHeaders()),body:JSON.stringify(Object.assign({op},data||{}))});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||j.message||('Error '+r.status));return j;
+}
+function bcLocalInput(d){const p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'T'+p(d.getHours())+':'+p(d.getMinutes());}
+function bcSchedulePanel(){
+  const b=bcBuild();if(!bcCheck(b))return;
+  const at=(days,h,m)=>{const d=new Date();d.setDate(d.getDate()+days);d.setHours(h,m||0,0,0);return d;};
+  const quick=[['Tonight 7:00 PM',at(0,19)],['Tomorrow 7:00 AM',at(1,7)],['Tomorrow 6:00 PM',at(1,18)]].filter(x=>x[1]>new Date(Date.now()+5*60e3));
+  // Next Sunday evening, a common "week ahead" time
+  const sun=new Date();sun.setDate(sun.getDate()+((7-sun.getDay())%7||7));sun.setHours(18,0,0,0);quick.push(['Sunday 6:00 PM',sun]);
+  UX.panel('🕒 Schedule this broadcast',`
+    <div style="font-size:13px;color:var(--ink-muted);margin-bottom:12px;line-height:1.5;">It sends from your Gmail at the time you pick, within 5 minutes, even if the CRM is closed. You can cancel it until then.</div>
+    <div class="ux-card" style="margin-bottom:12px;"><div style="font-weight:700;">${UX.esc(b.subject)}</div><div style="font-size:12.5px;color:var(--ink-muted);margin-top:4px;">${b.emails.length} email${b.emails.length!==1?'s':''}${b.texts.length?' · '+b.texts.length+' text'+(b.texts.length!==1?'s':''):''} · the message is saved as it is now</div></div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px;">${quick.map(([l,d])=>`<button class="btn small" onclick="$('bc-sched-at').value='${bcLocalInput(d)}'">${l}</button>`).join('')}</div>
+    <label class="form-label">Send at</label>
+    <input type="datetime-local" class="form-input" id="bc-sched-at" value="${bcLocalInput(quick[0]?quick[0][1]:at(1,7))}">
+    <div id="bc-sched-err"></div>
+    <button class="btn primary" style="margin-top:14px;width:100%;" id="bc-sched-btn" onclick="bcScheduleConfirm()">Schedule it</button>`);
+}
+async function bcScheduleConfirm(){
+  const v=$('bc-sched-at')?.value;const when=v?new Date(v):null;
+  if(!when||isNaN(when)||when<new Date(Date.now()+60e3)){$('bc-sched-err').innerHTML='<div style="color:var(--red);font-size:12.5px;margin-top:6px;">Pick a time at least a minute from now.</div>';return;}
+  const b=bcBuild();if(!bcCheck(b))return;
+  const btn=$('bc-sched-btn');btn.disabled=true;btn.textContent='Scheduling…';
+  try{
+    await bcApi('schedule',{sendAt:when.toISOString(),subject:b.subject,emails:b.emails,texts:b.texts});
+    UX.closePanel();
+    toast('Scheduled for '+when.toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+'.');
+    bcRenderHistory(true);
+  }catch(e){btn.disabled=false;btn.textContent='Schedule it';$('bc-sched-err').innerHTML='<div style="color:var(--red);font-size:12.5px;margin-top:6px;">'+UX.esc(e.message)+'</div>';}
+}
+async function bcCancel(id){if(!confirm('Cancel this scheduled broadcast? Nothing will be sent.'))return;try{await bcApi('cancel',{id});toast('Cancelled.');bcRenderHistory(true);}catch(e){alert(e.message);}}
+async function bcSendNow(id){if(!confirm('Send this one now? It goes out within 5 minutes.'))return;try{await bcApi('send-now',{id});toast('It will go out within 5 minutes.');bcRenderHistory(true);}catch(e){alert(e.message);}}
+function bcWhen(iso){const d=new Date(iso);return d.toLocaleString('en-US',{weekday:'short',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});}
+async function bcRenderHistory(reload){
+  const el=$('bc-history');if(!el)return;
+  if(reload||_bcSched===null){try{_bcSched=(await bcApi('list')).list||[];}catch(e){_bcSched=_bcSched||[];}}
+  const sched=(_bcSched||[]).filter(x=>x.status==='scheduled'||x.status==='sending');
+  const done=(_bcSched||[]).filter(x=>x.status==='sent'||x.status==='failed').map(x=>({at:x.sentAt||x.sendAt,subject:x.subject,emails:x.emails,emailsSent:x.emailsSent,texts:x.texts,textsSent:x.textsSent,failed:x.emailsFailed||[],error:x.error,sched:true}))
+    .concat((DB.broadcastLog||[]).map(x=>Object.assign({},x))).sort((a,b)=>String(b.at).localeCompare(String(a.at))).slice(0,8);
+  const pill={scheduled:['info','Scheduled'],sending:['warn','Sending…']};
+  el.innerHTML=(sched.length?`<div class="ux-card" style="margin-top:16px;"><div class="ux-card-h"><div class="ux-card-t">Scheduled</div></div>
+    ${sched.map(x=>`<div class="ux-row" style="cursor:default;"><div class="tx" style="flex:1;min-width:0;"><div class="tt">${UX.esc(x.subject||'(text only)')} <span class="ux-pill ${pill[x.status][0]}">${pill[x.status][1]}</span></div>
+      <div class="ts">${bcWhen(x.sendAt)} · ${x.emails} email${x.emails!==1?'s':''}${x.texts?' · '+x.texts+' text'+(x.texts!==1?'s':''):''}</div></div>
+      ${x.status==='scheduled'?`<button class="btn small" onclick="bcSendNow(${x.id})">Send now</button><button class="btn small danger" onclick="bcCancel(${x.id})">Cancel</button>`:''}</div>`).join('')}</div>`:'')+
+    (done.length?`<div class="ux-card" style="margin-top:16px;"><div class="ux-card-h"><div class="ux-card-t">Recently sent</div></div>
+    ${done.map(x=>`<div class="ux-row" style="cursor:default;"><div class="tx" style="flex:1;min-width:0;"><div class="tt">${UX.esc(x.subject||'(text only)')}${x.sched?' <span class="ux-pill">Scheduled</span>':''}</div>
+      <div class="ts">${bcWhen(x.at)} · ${x.emailsSent}/${x.emails} emails${x.texts?' · '+x.textsSent+'/'+x.texts+' texts':''}${x.failed&&x.failed.length?' · <span style="color:var(--red);">failed: '+UX.esc(x.failed.join(', '))+'</span>':''}${x.error?' · <span style="color:var(--red);">'+UX.esc(x.error)+'</span>':''}</div></div></div>`).join('')}</div>`:'');
+}
+// ── Page additions ──
+(function(){
+  const baseInit=initBroadcast;
+  initBroadcast=function(){
+    const r=baseInit.apply(this,arguments);
+    try{
+      const pg=$('page-broadcast');
+      const hdr=pg&&pg.querySelector('.page-header');
+      if(hdr&&!$('bc-tpl-btn')){
+        const t=hdr.querySelector('.page-title');if(t)t.textContent='Broadcast';
+        const st=hdr.querySelector('.page-subtitle');if(st)st.textContent='Email (and text) families by group — now, or at a time you pick';
+        const b=document.createElement('button');b.className='btn';b.id='bc-tpl-btn';b.textContent='📋 Templates';b.onclick=function(e){e.stopPropagation();bcTemplatesMenu(this);};hdr.appendChild(b);
+      }
+      const cnt=$('broadcast-recipient-count');
+      if(cnt&&!$('bc-who-link')){const a=document.createElement('a');a.id='bc-who-link';a.href='#';a.textContent='See who gets it →';a.style.cssText='display:inline-block;margin-top:6px;font-weight:600;font-size:12.5px;';a.onclick=e=>{e.preventDefault();bcWhoPanel();};cnt.insertAdjacentElement('afterend',a);}
+      const inc=$('bc-include-review')?.closest('div[style*="flex-direction:column"]');
+      if(inc&&!$('bc-sms-card')){
+        inc.insertAdjacentHTML('afterend',`<div class="section-divider" id="bc-sms-card"><span>Text message</span></div>
+          <div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px;">
+            <label class="checkbox-row"><input type="checkbox" id="bc-sms-on" onchange="bcSmsToggle(this.checked)"> Also send a text <span style="color:var(--ink-muted);font-size:11px;">(contacts set to get texts)</span></label>
+            <div id="bc-sms-box" style="display:none;margin-top:8px;">
+              <textarea id="bc-sms-body" class="form-input" rows="3" maxlength="480" oninput="bcSmsCount()" placeholder="Short version of the announcement"></textarea>
+              <div id="bc-sms-count" style="font-size:11.5px;color:var(--ink-muted);margin-top:4px;"></div>
+            </div></div>`);
+      }
+      const send=$('bc-send-btn');
+      if(send&&!$('bc-sched-open')){
+        const s=document.createElement('button');s.className='btn';s.id='bc-sched-open';s.textContent='🕒 Schedule…';s.onclick=bcSchedulePanel;send.insertAdjacentElement('beforebegin',s);
+        send.textContent='✉ Send now';
+      }
+      const prog=$('bc-send-progress');
+      if(prog&&!$('bc-history')){const h=document.createElement('div');h.id='bc-history';prog.insertAdjacentElement('afterend',h);}
+      bcRenderHistory(true);
+    }catch(e){console.warn('[Broadcast]',e);}
+    return r;
+  };
+  const baseCount=updateBroadcastRecipientCount;
+  updateBroadcastRecipientCount=function(){
+    const r=baseCount.apply(this,arguments);
+    const el=$('broadcast-recipient-count');
+    if(el){
+      let t=el.textContent;
+      if(_bcExclude.size)t+=' · '+_bcExclude.size+' student'+(_bcExclude.size!==1?'s':'')+' left out';
+      if($('bc-sms-on')?.checked){const n=bcSmsTargets().length;t+=' · '+n+' text'+(n!==1?'s':'');}
+      el.textContent=t;
+    }
+    if($('bc-sms-on')?.checked)bcSmsCount();
+    return r;
+  };
+  // Leaving the page with a different group set: exclusions reset when groups change
+  const baseGroups=updateBroadcastGroups;
+  updateBroadcastGroups=function(){_bcExclude.clear();return baseGroups.apply(this,arguments);};
+})();
+</script>
+
 </html>
