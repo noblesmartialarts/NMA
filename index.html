@@ -19961,7 +19961,6 @@ const GS_SZ={
   shins:{k:'shinsSize',label:'Shin guard size',choices:['Extra Small','Small','Medium','Large','Extra Large',GS_NOTSURE]}};
 const GS_GEAR_OPTS=[
   {k:'headgear',label:'Headgear color',choices:HS_HEADGEAR},
-  {k:'gloves',label:'Gloves color',choices:['Red/Black','Black/Green']},
   {k:'shins',label:'Shin guard color',choices:['Black','Red','Blue','White']},GS_SZ.shins,
   {k:'mouth',label:'Mouthpiece color',choices:HS_MOUTH},
   {k:'case',label:'Mouthpiece case color',choices:HS_CASE}];
@@ -19998,6 +19997,7 @@ HOLIDAY_SHOP.items.filter(i=>i.cat==='sparring'||i.cat==='home').forEach(i=>{
   // The standard-set pieces get a size choice in the Gear Shop (the Holiday Shop list is left as families saw it).
   const sz={'cloth-shins':GS_SZ.shins}[i.id]; // headgear and gloves: Sensei buys one size for everyone
   if(sz)c.opts=(i.opts||[]).concat([sz]);
+  if(i.id==='brave-gloves')c.opts=[]; // gloves: one size and color for everyone
   GEAR_SHOP_BASE.items.push(c);
 });
 function gearShopCfg(){
