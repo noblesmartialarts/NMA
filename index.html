@@ -506,6 +506,13 @@ body.dark-mode .ux-pill.info{color:#a5a3ff}
 .att-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:-4px 0 12px}
 .att-dirty{font-size:12px;font-weight:700;color:var(--amber)}
 .att-card .att-tag{font-size:10.5px;font-weight:700;color:var(--amber);margin-top:2px}
+.lb-board{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-bottom:16px;align-items:start}
+.lb-col{background:var(--paper);border:1px solid var(--border);border-radius:14px;padding:10px;min-height:120px}
+.lb-col-h{display:flex;justify-content:space-between;align-items:center;font-size:13px}
+.lb-col-h span{background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:0 8px;font-size:11.5px;font-weight:700}
+.lb-col-sub{font-size:11px;color:var(--ink-muted);margin:2px 0 8px}
+.lb-card{background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:10px;margin-bottom:8px;box-shadow:var(--shadow-sm)}
+.lb-empty{color:var(--ink-faint,#aaa);font-size:12px;text-align:center;padding:12px 0}
 .ord-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 14px;border-bottom:1px solid var(--border)}
 .ord-bar .form-input{flex:1 1 240px;max-width:360px}
 .ord-seg{display:flex;flex-wrap:wrap;border:1px solid var(--border);border-radius:9px;overflow:hidden}
@@ -552,6 +559,8 @@ body.dark-mode .ord-seg button.on{background:#eee;color:#111}
   .ord-row{grid-template-columns:minmax(0,1fr) auto 34px;grid-template-areas:"main money dots" "stage stage stage";gap:6px 10px}
   .ord-date{display:none}.ord-main{grid-area:main}.ord-money{grid-area:money}.ord-stage{grid-area:stage}.ord-row .ux-dots{grid-area:dots}
   .ord-bar .form-input{max-width:none}
+  .lb-board{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:78vw;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px}
+  .lb-col{scroll-snap-align:start}
   /* Roster rows become cards */
   #page-roster thead{display:none}
   #page-roster tr.rr{display:grid;grid-template-columns:24px minmax(0,1fr) auto;grid-template-areas:"chk name act" "chk belt belt" "chk stripes stripes" "chk status status";gap:6px 10px;padding:12px 12px;border-bottom:1px solid var(--border)}
@@ -19703,6 +19712,111 @@ async function famPanel(fid){
     </div>`;
     return (n||d?bar:'')+h;
   };
+})();
+</script>
+<script>
+// ══════════════════════════════════════════════════════
+// PROMOTE LETTERS BOARD (Dec 2026): one card per student for the chosen
+// test, in columns from "1 stripe" to "Returned", with fee status, bulk
+// release, a "not opened yet" nudge, and paper-letter families flagged.
+// The printable letters below the board are unchanged.
+// ══════════════════════════════════════════════════════
+let _lbStat=null,_lbStatAt=0;
+function lbLoadStat(){
+  if(typeof portalCall!=='function'||Date.now()-_lbStatAt<60000)return;
+  _lbStatAt=Date.now();
+  portalCall('staff-activity',{}).then(r=>{const m={};(r.guardians||[]).forEach(g=>{m[g.id]=g;});_lbStat=m;if(currentPageIs('letters'))renderLettersBoard();}).catch(()=>{});
+}
+function lbFamilySeen(s){
+  const f=famOf(s);if(!f||!_lbStat)return '';
+  return (f.contacts||[]).map(c=>(_lbStat[f.id+':'+c.id]||{}).last_seen||'').sort().pop()||'';
+}
+function lbEvent(){const v=parseInt(($('letter-event-sel')||{}).value)||null;return v?DB.testEvents.find(e=>e.id===v):null;}
+function lbCards(ev){
+  const returned=s=>(DB.parentFeedback||[]).some(p=>p.studentId===s.id&&p.eventId===ev.id);
+  const fee=s=>(DB.testFees||[]).some(f=>f.eventId===ev.id&&f.studentId===s.id&&f.paid);
+  return DB.students.filter(s=>s.status==='Active'&&getPromotion(s)&&letterEligible(s)&&(!isBlackBeltLetterCase(s)||ev.type==='Black Belt Test')).map(s=>{
+    const portal=portalHandlesLetter(s);
+    const rel=s.portalLetterRelease===true;
+    let col;
+    if(returned(s))col='returned';
+    else if(!portal)col='paper';
+    else if(!portalLetterStripesMet(s))col='stripe';
+    else if(!rel)col='ready';
+    else col='waiting';
+    const seen=lbFamilySeen(s);
+    const opened=rel&&s.portalLetterReleasedAt&&seen&&seen>=s.portalLetterReleasedAt;
+    const days=s.portalLetterReleasedAt?Math.floor((Date.now()-Date.parse(s.portalLetterReleasedAt))/86400000):null;
+    return {s,col,portal,rel,opened,days,feePaid:fee(s),fee:+ev.fee||0,unreg:typeof missingFromRoster==='function'&&missingFromRoster(s),promo:getPromotion(s)};
+  });
+}
+function lbRelease(ids){
+  const list=ids.map(id=>DB.students.find(s=>s.id===id)).filter(s=>s&&portalLetterStripesMet(s));
+  if(!list.length)return;
+  if(list.length>1&&!confirm('Release '+list.length+' letters to the family portal? Each family gets the usual "letter is ready" email.'))return;
+  const now=new Date().toISOString();
+  list.forEach(s=>{s.portalLetterRelease=true;s.portalLetterReleasedAt=now;if(s.intentLetterOverride===false)s.intentLetterOverride=null;addHistory(s,'note','Intent letter + test fee released to the family portal');});
+  save();toast('Released '+list.length+' letter'+(list.length!==1?'s':'')+' to the portal.');
+  if($('letters-content'))generateLetters();else renderLettersBoard();
+}
+async function lbNudge(id){
+  const s=DB.students.find(x=>x.id===id);const ev=lbEvent();if(!s||!ev)return;
+  const f=famOf(s);const to=f?(f.contacts||[]).filter(c=>c.portal&&c.email).map(c=>c.email):[];
+  if(!to.length){toast('No portal guardian email for '+s.first+'\'s family.');return;}
+  if(!gmailToken&&typeof gmailRefresh==='function')await gmailRefresh(true);
+  if(!gmailToken){alert('Connect Gmail first (Emails page) to send the reminder.');return;}
+  const when=new Date(ev.date+'T12:00:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});
+  const body='Hi there,\n\nA quick reminder: '+s.first+'\'s Intent to Promote letter for the '+(ev.name||'belt test')+' on '+when+' is waiting for you in the NMA Family Portal.\n\nOpen it at noblesmartialarts.com/family (sign in with this email address), fill it out, and pay the $'+(+ev.fee||10)+' test fee right there.\n\nThank you!\nSensei Brandon\nNoble\'s Martial Arts';
+  const ok=await sendGmailMessage(to.join(', '),s.first+'\'s Intent to Promote letter is waiting',body);
+  if(ok){s.letterNudgedAt=new Date().toISOString();addHistory(s,'email','Reminder sent: Intent to Promote letter waiting in the portal');save();toast('Reminder sent to '+s.first+'\'s family.');renderLettersBoard();}
+  else toast('Couldn\'t send — check the Gmail connection.');
+}
+function renderLettersBoard(){
+  const page=$('page-letters');if(!page)return;
+  let el=$('letters-board');
+  if(!el){el=document.createElement('div');el.id='letters-board';el.className='no-print';const lc=$('letters-content');lc.parentNode.insertBefore(el,lc);}
+  const ev=lbEvent();
+  if(!ev){el.innerHTML='<div class="ux-card" style="margin-bottom:16px;">'+UX.empty('🥋','No belt test picked','Add a Belt Test on the Belt Testing tab, then pick it above.','Open Belt Testing',"nav('testing')")+'</div>';return;}
+  lbLoadStat();
+  const cards=lbCards(ev);
+  const cols=[
+    ['stripe','1 stripe so far','Releases after the 2nd stripe'],
+    ['ready','Ready to release','2+ stripes, portal family'],
+    ['waiting','Waiting on family','Released in the portal'],
+    ['paper','Paper letter','No portal access: print and hand out'],
+    ['returned','Returned','Letter is back']
+  ];
+  const card=c=>{
+    const tags=[];
+    if(c.col==='waiting'){
+      if(c.opened)tags.push('<span class="ux-pill ok">Opened</span>');
+      else if(_lbStat&&c.days!=null)tags.push('<span class="ux-pill warn">Not opened · '+c.days+'d</span>');
+      if(c.s.letterNudgedAt)tags.push('<span class="ux-pill">Nudged '+new Date(c.s.letterNudgedAt).toLocaleDateString('en-US',{month:'short',day:'numeric'})+'</span>');
+    }
+    if(c.fee&&(c.col==='waiting'||c.col==='returned'||c.col==='paper'))tags.push(c.feePaid?'<span class="ux-pill ok">Fee paid</span>':'<span class="ux-pill bad">Fee due</span>');
+    if(c.unreg)tags.push('<span class="ux-pill warn">Not registered</span>');
+    const act=c.col==='ready'?`<button class="btn small primary" onclick="lbRelease([${c.s.id}])">Release</button>`
+      :c.col==='waiting'&&!c.opened&&(c.days==null||c.days>=3)?`<button class="btn small" onclick="lbNudge(${c.s.id})">✉ Nudge</button>`:'';
+    return `<div class="lb-card"><div style="display:flex;gap:8px;align-items:center;"><div class="rr-av" style="${beltStyle(c.s.belt)}">${UX.esc(initials(c.s))}</div><div style="min-width:0;flex:1;"><div style="font-weight:600;font-size:13px;">${UX.esc(c.s.first+' '+c.s.last)}</div><div style="font-size:11.5px;color:var(--ink-muted);">${UX.esc(c.s.belt)} → ${UX.esc(c.promo.belt)}</div></div></div>
+      ${tags.length?'<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:8px;">'+tags.join('')+'</div>':''}${act?'<div style="margin-top:8px;">'+act+'</div>':''}</div>`;
+  };
+  const by={};cols.forEach(([k])=>by[k]=cards.filter(c=>c.col===k));
+  const ready=by.ready.map(c=>c.s.id);
+  const total=cards.length,back=by.returned.length,feesDue=cards.filter(c=>c.fee&&!c.feePaid&&c.col!=='stripe'&&c.col!=='ready').length;
+  el.innerHTML=`<div class="ux-hero" style="margin-top:4px;"><div><div class="hi" style="font-size:20px;">${UX.esc(ev.name||ev.type)} · ${new Date(ev.date+'T12:00:00').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})}</div>
+    <div class="sub">${back} of ${total} letters back · ${feesDue} fee${feesDue!==1?'s':''} still due${_lbStat?'':' · checking who has opened their letter…'}</div></div>
+    ${ready.length?`<button class="btn primary" onclick="lbRelease([${ready.join(',')}])">Release all ready (${ready.length})</button>`:''}</div>
+    <div class="lb-board">${cols.map(([k,t,sub])=>`<div class="lb-col"><div class="lb-col-h"><b>${t}</b><span>${by[k].length}</span></div><div class="lb-col-sub">${sub}</div>${by[k].map(card).join('')||'<div class="lb-empty">—</div>'}</div>`).join('')}</div>
+    <div class="section-divider" style="margin-top:8px;"><span>Printable letters</span></div>`;
+}
+(function(){
+  const baseGen=generateLetters;
+  generateLetters=function(){const r=baseGen.apply(this,arguments);try{renderLettersBoard();}catch(e){console.warn('[Letters board]',e);}return r;};
+  const baseInit=initLetters;
+  initLetters=function(){const r=baseInit.apply(this,arguments);try{renderLettersBoard();}catch(e){console.warn('[Letters board]',e);}return r;};
+  // Remember when each letter was released, so "opened since" can be worked out
+  const baseRel=setPortalLetterRelease;
+  setPortalLetterRelease=function(sid,checked){const s=DB.students.find(x=>x.id===sid);if(s&&checked)s.portalLetterReleasedAt=new Date().toISOString();return baseRel.apply(this,arguments);};
 })();
 </script>
 </html>
