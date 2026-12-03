@@ -19912,7 +19912,7 @@ function renderPL(){
   const cols=L.months;
   const cell=(v,neg)=>`<td style="text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;${neg&&v<0?'color:var(--red);':''}">${v?money(v):'<span style="color:var(--ink-faint,#bbb);">—</span>'}</td>`;
   el.innerHTML=`<div class="ux-card" style="margin-bottom:16px;">
-    <div class="ux-card-h"><div class="ux-card-t">Profit &amp; loss <span>· cash basis, by the month money came in</span></div>
+    <div class="ux-card-h"><div class="ux-card-t">Profit &amp; loss <span>· by month · registration counts in the month it's for</span></div>
       <div class="ord-seg">${[6,12].map(r=>`<button class="${_plRange===r?'on':''}" onclick="_plRange=${r};renderPL()">${r} months</button>`).join('')}</div></div>
     <div class="ux-tiles" style="margin:8px 0 10px;">
       <div class="ux-tile" style="cursor:default;"><div class="l">Income · ${bizLabel(L.months[last])}</div><div class="v">${money(L.income[last])}</div><div class="s">${prev>=0?(L.income[last]>=L.income[prev]?'▲ ':'▼ ')+money(Math.abs(L.income[last]-L.income[prev]))+' vs '+bizLabel(L.months[prev]):''}</div></div>
@@ -20512,5 +20512,53 @@ function invExportYear(y){
 })();
 </script>
 <style id="inv-css">.inv-table td,.inv-table th{padding:10px 12px;vertical-align:top}.inv-table tbody tr:hover{background:var(--paper)}.inv-table tfoot td{border-top:2px solid var(--border-strong)}@media(max-width:700px){.inv-table .hide-m{display:none}.inv-table td{padding:9px 8px}}</style>
+
+<script>
+// ══════════════════════════════════════════════════════
+// PAYMENTS FROM EMAIL (Dec 2026): every Venmo / Zelle / PayPal payment the
+// CRM read from Gmail and matched, with what each one paid for.
+// Open from Revenue → "💸 Payments from email" or Orders → ⋯.
+// ══════════════════════════════════════════════════════
+let _pmhQ='',_pmhM='';
+function pmHistoryPanel(){
+  const all=(DB.paymentsLog||[]).slice().sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  const q=_pmhQ.trim().toLowerCase();
+  const rows=all.filter(p=>(!_pmhM||p.method===_pmhM)&&(!q||((p.payer||'')+' '+(p.applied||[]).join(' ')+' '+(p.ref||'')+' '+(p.note||'')).toLowerCase().includes(q)));
+  const methods=[...new Set(all.map(p=>p.method).filter(Boolean))];
+  const total=rows.reduce((s,p)=>s+(+p.amount||0),0);
+  const byMonth={};rows.forEach(p=>{const m=String(p.date||'').slice(0,7);byMonth[m]=(byMonth[m]||0)+(+p.amount||0);});
+  const waiting=(typeof pmQueue!=='undefined'&&pmQueue)?pmQueue.length:0;
+  const imp=Object.values(DB.paymentImports||{});
+  const skipped=imp.filter(x=>x.status==='skipped').length;
+  const scroll=document.querySelector('.ux-panel-b')?.scrollTop||0;
+  UX.panel('💸 Payments from email',`
+    ${waiting?`<div class="ux-card" style="margin-bottom:12px;border-color:var(--amber);"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;"><div><b>${waiting} payment${waiting!==1?'s':''} waiting to be matched</b><div style="font-size:12.5px;color:var(--ink-muted);">Tell the CRM what ${waiting!==1?'they':'it'} paid for.</div></div><button class="btn primary small" onclick="UX.closePanel();nav('gearorders')">Match now</button></div></div>`:''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+      <input class="form-input" style="flex:1;min-width:160px;" placeholder="Search payer, student or item…" value="${UX.esc(_pmhQ)}" oninput="_pmhQ=this.value;clearTimeout(window._pmhT);window._pmhT=setTimeout(()=>{pmHistoryPanel();const s=document.querySelector('.ux-panel-b input');if(s){s.focus();s.setSelectionRange(s.value.length,s.value.length);}},250)">
+      <select class="form-select" style="width:auto;" onchange="_pmhM=this.value;pmHistoryPanel()"><option value="">All methods</option>${methods.map(m=>`<option ${m===_pmhM?'selected':''}>${UX.esc(m)}</option>`).join('')}</select>
+      <button class="btn small" onclick="pmScanGmail().then(()=>pmHistoryPanel())" title="Look for new payment emails now">↻ Check Gmail</button>
+    </div>
+    <div style="font-size:12.5px;color:var(--ink-muted);margin-bottom:10px;line-height:1.6;"><b style="color:var(--ink);">${rows.length} payment${rows.length!==1?'s':''} · ${UX.money(total)}</b>${Object.keys(byMonth).length>1?' · '+Object.entries(byMonth).sort((a,b)=>b[0].localeCompare(a[0])).slice(0,4).map(([m,v])=>bizLabel(m)+' '+UX.money(v)).join(' · '):''}${skipped?`<br>${skipped} payment email${skipped!==1?'s were':' was'} skipped (not for NMA).`:''}</div>
+    ${rows.length?`<div class="ux-card" style="padding:4px 12px;">${rows.map(p=>`<div class="ux-row" style="cursor:default;padding:9px 0;align-items:flex-start;">
+      <div class="tx" style="flex:1;min-width:0;"><div class="tt">${UX.esc(p.payer||'Unknown payer')} <span class="ux-pill info" style="font-size:10.5px;">${UX.esc(p.method||'')}</span></div>
+        <div class="ts">${fmtFull(p.date)}${p.ref?' · Ref '+UX.esc(p.ref):''}${p.note?' · “'+UX.esc(p.note)+'”':''}</div>
+        <div style="font-size:12.5px;margin-top:3px;">${(p.applied||[]).map(a=>'→ '+UX.esc(a)).join('<br>')||'<span style="color:var(--ink-muted);">Not applied to anything</span>'}</div></div>
+      <b style="white-space:nowrap;">${UX.money(+p.amount||0)}</b></div>`).join('')}</div>`
+      :UX.empty('💸',all.length?'No payments match':'No payments yet','Payment emails from Venmo, Zelle and PayPal are read from Gmail automatically when you open the CRM.')}`);
+  const b=document.querySelector('.ux-panel-b');if(b&&scroll)b.scrollTop=scroll;
+}
+(function(){
+  // Revenue page button
+  const hdr=document.querySelector('#page-revenue .page-header > div:last-child');
+  if(hdr&&!document.getElementById('pmh-btn')){const b=document.createElement('button');b.className='btn';b.id='pmh-btn';b.textContent='💸 Payments from email';b.onclick=pmHistoryPanel;hdr.insertBefore(b,hdr.firstChild);}
+  // Orders ⋯ menu: add an entry
+  const baseMenu=UX.menu;
+  UX.menu=function(btn,items){
+    if(items.some(i=>Array.isArray(i)&&/Match payments from Gmail/.test(i[0]))&&!items.some(i=>Array.isArray(i)&&/Payments from email/.test(i[0])))
+      items=items.concat([['💸 Payments from email',pmHistoryPanel]]);
+    return baseMenu.call(this,btn,items);
+  };
+})();
+</script>
 
 </html>
