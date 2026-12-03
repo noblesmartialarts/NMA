@@ -19842,13 +19842,12 @@ function plLedger(n){
   const snaps=plSnapshots();
   const L_est={};
   // Registration counts in the session month it pays for (not the day the money arrived).
-  // Paid-you-directly payments: one Venmo/Zelle payment often covers siblings and is stored on
-  // each child, so each payment is counted once (by its confirmation # / payer + date + amount).
+  // Paid-you-directly payments: each child's regPayment.amount is that child's share of the
+  // Venmo/Zelle payment (a $100 payment for two kids is stored as $50 on each), so they add up.
   const pays={},paidIds={};
   DB.students.forEach(s=>{const p=s.regPayment;if(!p||!(+p.amount))return;
     const m=plMonthOf({month:p.session,date:p.date});if(!m)return;
-    const key=p.ref||((p.from||'')+'|'+p.date+'|'+p.amount);
-    (pays[m]=pays[m]||{})[key]={amt:+p.amount,kids:((pays[m]||{})[key]?pays[m][key].kids:0)+1};
+    (pays[m]=pays[m]||{})['s'+s.id]={amt:+p.amount,kids:1};
     (paidIds[m]=paidIds[m]||new Set()).add(String(s.id));});
   // Typical amount per student when families pay you directly (for months without logged payments)
   let pAmt=0,pKids=0;Object.values(pays).forEach(o=>Object.values(o).forEach(x=>{pAmt+=x.amt;pKids+=x.kids;}));
@@ -19924,7 +19923,7 @@ function renderPL(){
       <tr style="font-weight:700;border-top:2px solid var(--border-strong);"><td>Net</td>${L.net.map(v=>cell(v,true)).join('')}<td style="text-align:right;${tot(L.net)<0?'color:var(--red);':''}">${money(tot(L.net))}</td></tr>
     </tbody></table></div>
     <div style="font-size:11.5px;color:var(--ink-muted);margin-top:8px;line-height:1.5;">
-      ${partial?bizLabel(curYm)+' is still in progress, so the tiles show '+bizLabel(L.months[last])+', the last full month. ':''}Registration counts in the month it's for. Town = registered students × your $${(+((DB.scoreboard||{}).fee)||31.5).toFixed(2)} share. Direct = the Venmo/Zelle payments you logged, each counted once even when it covers siblings${Object.keys(L.est).length?`; months marked ~ also include ${Object.values(L.est).reduce((a,b)=>a+b,0)} direct-pay student${Object.values(L.est).reduce((a,b)=>a+b,0)!==1?'s':''} with no logged payment, estimated at ${L.directRate?'your average of $'+L.directRate.toFixed(2)+' per student':'the Town rate'}`:''}.${L.snaps[curM]&&L.snaps[curM].live?' This month uses the roster as it is today.':''}
+      ${partial?bizLabel(curYm)+' is still in progress, so the tiles show '+bizLabel(L.months[last])+', the last full month. ':''}Registration counts in the month it's for. Town = registered students × your $${(+((DB.scoreboard||{}).fee)||31.5).toFixed(2)} share. Direct = the Venmo/Zelle registration payments you logged for that month${Object.keys(L.est).length?`; months marked ~ also include ${Object.values(L.est).reduce((a,b)=>a+b,0)} direct-pay student${Object.values(L.est).reduce((a,b)=>a+b,0)!==1?'s':''} with no logged payment, estimated at ${L.directRate?'your average of $'+L.directRate.toFixed(2)+' per student':'the Town rate'}`:''}.${L.snaps[curM]&&L.snaps[curM].live?' This month uses the roster as it is today.':''}
       ${L.missing.length?`<br><b style="color:var(--amber);">* No roster snapshot for ${L.missing.map(bizLabel).join(', ')}</b>, so Town and direct registration aren't counted for ${L.missing.length>1?'those months':'that month'}. Snapshots now save automatically at the end of each month.`:''}
     </div></div>`;
   if(typeof _bizLeads!=='undefined'&&_bizLeads===null&&typeof supa!=='undefined'){
