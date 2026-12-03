@@ -19819,4 +19819,132 @@ function renderLettersBoard(){
   setPortalLetterRelease=function(sid,checked){const s=DB.students.find(x=>x.id===sid);if(s&&checked)s.portalLetterReleasedAt=new Date().toISOString();return baseRel.apply(this,arguments);};
 })();
 </script>
+<style id="pl-css">.pl-table th,.pl-table td{white-space:nowrap}.pl-table td:first-child,.pl-table th:first-child{position:sticky;left:0;background:var(--surface,#fff);z-index:1}@media(max-width:700px){#rev-chart-area .ux-card-h{flex-wrap:wrap;gap:8px}}</style>
+<script>
+// ══════════════════════════════════════════════════════
+// REVENUE → MONTHLY PROFIT & LOSS (Dec 2026)
+// Income by stream (cash basis: the month it was paid) minus expenses, for
+// the last 6 or 12 months. Town registration comes from the monthly roster
+// snapshot of that month (one per month, the latest wins).
+// ══════════════════════════════════════════════════════
+let _plRange=6;
+const PL_SRC=[['tuition','Town registration','#1e3a8a'],['direct','Direct registration','#5160ff'],['tests','Belt test fees','#d97706'],['gear','Gear & weapons','#16a34a'],['apparel','Apparel','#0891b2'],['sales','Walk-in sales','#db2777'],['workshops','Workshops','#7c3aed']];
+function plMonthOf(h){
+  const lab=String(h.month||'');const d=/\d{4}/.test(lab)?new Date('1 '+lab.replace(/(\w{3})\w*\s+(\d{4})/,'$1 $2')):new Date('x');
+  if(!isNaN(d))return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0');
+  return String(h.date||'').slice(0,7);
+}
+function plSnapshots(){const by={};(DB.monthHistory||[]).forEach(h=>{const m=plMonthOf(h);if(m&&(!by[m]||String(h.date)>=String(by[m].date)))by[m]=h;});return by;}
+function plLedger(n){
+  const months=bizMonths(n),ym=d=>String(d||'').slice(0,7);
+  const rev={};PL_SRC.forEach(([k])=>rev[k]=months.map(()=>0));
+  const add=(k,d,v)=>{const i=months.indexOf(ym(d));if(i>=0)rev[k][i]+=(+v||0);};
+  const snaps=plSnapshots();
+  const directLogged=new Set();
+  DB.students.forEach(s=>{if(s.regPayment&&s.regPayment.amount){add('direct',s.regPayment.date,s.regPayment.amount);directLogged.add(ym(s.regPayment.date));}});
+  months.forEach((m,i)=>{const h=snaps[m];if(!h)return;const st=h.students||[];
+    rev.tuition[i]+=st.filter(x=>x.registered==='Yes'&&!x.paidVenmo&&!x.omit).length*(+h.fee||0);
+    // Paid you directly: use logged payments when there are any for the month, else an estimate at the Town rate
+    if(!directLogged.has(m))rev.direct[i]+=st.filter(x=>x.registered==='Yes'&&x.paidVenmo&&!x.omit).length*(+h.fee||0);
+  });
+  (DB.testFees||[]).forEach(f=>{if(!f.paid)return;const e=DB.testEvents.find(x=>x.id===f.eventId);add('tests',f.datePaid||(e&&e.date),e?e.fee:0);});
+  (DB.gearOrders||[]).forEach(o=>{if(o.paid&&o.hsCancelled!=='cancelled')add('gear',o.paidDate||o.date,o.amount);});
+  (DB.apparelOrders||[]).forEach(o=>{if(o.paid)add('apparel',o.paidDate||o.date,o.total);});
+  (DB.merchSales||[]).forEach(x=>add('sales',x.date,x.amount));
+  (typeof _bizLeads!=='undefined'&&_bizLeads||[]).forEach(l=>{if(l.amount_charged&&l.session_date)add('workshops',l.session_date,l.amount_charged);});
+  const income=months.map((_,i)=>PL_SRC.reduce((a,[k])=>a+rev[k][i],0));
+  const vendor=months.map(m=>(DB.invoices||[]).filter(x=>ym(x.date)===m).reduce((a,x)=>a+(+x.total||0),0));
+  const helpers=months.map(m=>(typeof _bizLeads!=='undefined'&&_bizLeads||[]).filter(l=>ym(l.session_date)===m).reduce((a,l)=>a+(+l.assistant_pay||0),0));
+  const expenses=months.map((_,i)=>vendor[i]+helpers[i]);
+  const net=months.map((_,i)=>income[i]-expenses[i]);
+  const missing=months.filter(m=>!snaps[m]&&m<localToday().slice(0,7));
+  return {months,rev,income,vendor,helpers,expenses,net,missing};
+}
+function plChart(L){
+  const W=760,H=250,x0=46,y0=18,ch=H-y0-34,n=L.months.length,band=(W-x0-10)/n,bw=Math.min(46,band*.56);
+  const max=Math.max(1,...L.income,...L.expenses)*1.12;
+  const y=v=>y0+ch-(v/max)*ch;
+  const step=max>2400?1000:max>1200?500:max>500?250:100;
+  let g='';for(let v=0;v<=max;v+=step)g+=`<line x1="${x0}" x2="${W-6}" y1="${y(v)}" y2="${y(v)}" stroke="var(--border)"/><text x="${x0-6}" y="${y(v)+4}" text-anchor="end" font-size="10.5" fill="var(--ink-muted)">$${v>=1000?(v/1000)+'k':v}</text>`;
+  let bars='',dots='',lbl='';
+  L.months.forEach((m,i)=>{
+    const cx=x0+band*i+band/2;let acc=0;
+    PL_SRC.forEach(([k,name,col])=>{const v=L.rev[k][i];if(!v)return;const top=y(acc+v),h=y(acc)-top;bars+=`<rect x="${cx-bw/2}" y="${top}" width="${bw}" height="${Math.max(0,h)}" fill="${col}" opacity=".88"><title>${bizLabel(m)} · ${name}: $${Math.round(v).toLocaleString('en-US')}</title></rect>`;acc+=v;});
+    if(L.income[i])lbl+=`<text x="${cx}" y="${y(L.income[i])-6}" text-anchor="middle" font-size="11" font-weight="700" fill="var(--ink)">$${Math.round(L.income[i]).toLocaleString('en-US')}</text>`;
+    if(L.expenses[i])dots+=`<line x1="${cx-bw/2-4}" x2="${cx+bw/2+4}" y1="${y(L.expenses[i])}" y2="${y(L.expenses[i])}" stroke="var(--red)" stroke-width="2.5"><title>${bizLabel(m)} · expenses: $${Math.round(L.expenses[i]).toLocaleString('en-US')}</title></line>`;
+    lbl+=`<text x="${cx}" y="${H-12}" text-anchor="middle" font-size="11" fill="var(--ink-muted)">${bizLabel(m)}${L.missing.includes(m)?' *':''}${m===localToday().slice(0,7)?' ·':''}</text>`;
+  });
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;" role="img" aria-label="Income by stream and expenses by month">${g}${bars}${dots}${lbl}</svg>`;
+}
+function renderPL(){
+  const el=$('rev-chart-area');if(!el)return;
+  const L=plLedger(_plRange);
+  const tot=a=>a.reduce((x,y)=>x+y,0);
+  const money=v=>(v<0?'−$':'$')+Math.abs(Math.round(v)).toLocaleString('en-US');
+  const curYm=localToday().slice(0,7),partial=L.months[L.months.length-1]===curYm;
+  const last=L.months.length-1-(partial?1:0),prev=last-1;
+  const colLbl=m=>bizLabel(m)+(m===curYm?' (so far)':'')+(L.missing.includes(m)?' *':'');
+  const curNet=L.net[last],avgNet=tot(L.net.slice(0,last))/Math.max(1,last);
+  const streams=PL_SRC.filter(([k])=>tot(L.rev[k])>0);
+  const cols=L.months;
+  const cell=(v,neg)=>`<td style="text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;${neg&&v<0?'color:var(--red);':''}">${v?money(v):'<span style="color:var(--ink-faint,#bbb);">—</span>'}</td>`;
+  el.innerHTML=`<div class="ux-card" style="margin-bottom:16px;">
+    <div class="ux-card-h"><div class="ux-card-t">Profit &amp; loss <span>· cash basis, by the month money came in</span></div>
+      <div class="ord-seg">${[6,12].map(r=>`<button class="${_plRange===r?'on':''}" onclick="_plRange=${r};renderPL()">${r} months</button>`).join('')}</div></div>
+    <div class="ux-tiles" style="margin:8px 0 10px;">
+      <div class="ux-tile" style="cursor:default;"><div class="l">Income · ${bizLabel(L.months[last])}</div><div class="v">${money(L.income[last])}</div><div class="s">${prev>=0?(L.income[last]>=L.income[prev]?'▲ ':'▼ ')+money(Math.abs(L.income[last]-L.income[prev]))+' vs '+bizLabel(L.months[prev]):''}</div></div>
+      <div class="ux-tile" style="cursor:default;"><div class="l">Expenses · ${bizLabel(L.months[last])}</div><div class="v" style="color:var(--red);">${money(L.expenses[last])}</div><div class="s">Vendor invoices + assistant pay</div></div>
+      <div class="ux-tile ${curNet>=0?'ok':'bad'}" style="cursor:default;"><div class="l">Net · ${bizLabel(L.months[last])}</div><div class="v">${money(curNet)}</div><div class="s">${last?'Avg '+money(avgNet)+' over the prior '+last+' months':''}</div></div>
+      <div class="ux-tile" style="cursor:default;"><div class="l">Net · last ${_plRange} months</div><div class="v">${money(tot(L.net))}</div><div class="s">${money(tot(L.income))} in · ${money(tot(L.expenses))} out</div></div>
+    </div>
+    ${plChart(L)}
+    <div style="display:flex;flex-wrap:wrap;gap:10px 16px;font-size:11.5px;margin:4px 0 12px;">${streams.map(([k,n,c])=>`<span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:10px;height:10px;border-radius:3px;background:${c};"></span>${n}</span>`).join('')}<span style="display:inline-flex;align-items:center;gap:5px;"><span style="width:14px;height:3px;background:var(--red);"></span>Expenses</span></div>
+    <div style="overflow-x:auto;"><table class="pl-table" style="font-size:12.5px;"><thead><tr><th>Stream</th>${cols.map(m=>`<th style="text-align:right;">${colLbl(m)}</th>`).join('')}<th style="text-align:right;">Total</th></tr></thead><tbody>
+      ${streams.map(([k,n,c])=>`<tr><td><span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${c};margin-right:6px;"></span>${n}</td>${L.rev[k].map(v=>cell(v)).join('')}<td style="text-align:right;font-weight:600;">${money(tot(L.rev[k]))}</td></tr>`).join('')}
+      <tr style="font-weight:700;"><td>Income</td>${L.income.map(v=>cell(v)).join('')}<td style="text-align:right;">${money(tot(L.income))}</td></tr>
+      <tr><td>Vendor invoices</td>${L.vendor.map(v=>cell(v?-v:0,true)).join('')}<td style="text-align:right;color:var(--red);">${money(-tot(L.vendor))}</td></tr>
+      ${tot(L.helpers)?`<tr><td>Assistant pay</td>${L.helpers.map(v=>cell(v?-v:0,true)).join('')}<td style="text-align:right;color:var(--red);">${money(-tot(L.helpers))}</td></tr>`:''}
+      <tr style="font-weight:700;border-top:2px solid var(--border-strong);"><td>Net</td>${L.net.map(v=>cell(v,true)).join('')}<td style="text-align:right;${tot(L.net)<0?'color:var(--red);':''}">${money(tot(L.net))}</td></tr>
+    </tbody></table></div>
+    <div style="font-size:11.5px;color:var(--ink-muted);margin-top:8px;line-height:1.5;">
+      ${partial?bizLabel(curYm)+' is still in progress, so the tiles show '+bizLabel(L.months[last])+', the last full month. ':''}Town registration = registered students × your $${(+((DB.scoreboard||{}).fee)||31.5).toFixed(2)} share, from that month's roster snapshot. Direct registration uses payments you logged, or the same rate when none were logged.
+      ${L.missing.length?`<br><b style="color:var(--amber);">* No roster snapshot for ${L.missing.map(bizLabel).join(', ')}</b>, so Town and direct registration aren't counted for ${L.missing.length>1?'those months':'that month'}. Snapshots now save automatically at the end of each month.`:''}
+    </div></div>`;
+  if(typeof _bizLeads!=='undefined'&&_bizLeads===null&&typeof supa!=='undefined'){
+    supa.from('workshop_leads').select('status,type,amount_charged,assistant_pay,session_date,date_contacted,created_at').then(({data})=>{_bizLeads=data||[];if(currentPageIs('revenue'))renderPL();}).catch(()=>{_bizLeads=[];});
+  }
+}
+// ── Snapshots: one per month, and a safety snapshot if a month ends without Advance Month ──
+function plSafetySnapshot(){
+  const sb=DB.scoreboard||{};if(!sb.label)return;
+  const end=sb.end||'';const today=localToday();
+  // The month's last class has passed (or we're 5+ days into the next calendar month)
+  const lbl=/\d{4}/.test(String(sb.label))?new Date('1 '+String(sb.label).replace(/(\w{3})\w*\s+(\d{4})/,'$1 $2')):new Date('x');
+  const labelYm=isNaN(lbl)?'':lbl.getFullYear()+'-'+String(lbl.getMonth()+1).padStart(2,'0');
+  const past=(end&&end<localDateOffset(-3))||(labelYm&&today.slice(0,7)>labelYm&&+today.slice(8)>=5);
+  if(!past)return;
+  if((DB.monthHistory||[]).some(h=>h.month===sb.label))return;
+  DB.monthHistory.push({month:sb.label,date:today,fee:sb.fee||0,auto:true,
+    students:DB.students.filter(s=>s.status==='Active').map(s=>({id:s.id,name:s.first+' '+s.last,group:s.group,belt:s.belt,registered:s.registered,paidVenmo:!!s.paidVenmo,omit:!!s.omitFromReg}))});
+  save();console.log('[Revenue] saved a safety snapshot for '+sb.label);
+}
+(function(){
+  // Advance Month replaces an earlier snapshot of the same month instead of adding a second one
+  const baseAdv=confirmAdvanceMonth;
+  confirmAdvanceMonth=function(){
+    const label=(DB.scoreboard||{}).label;
+    const before=(DB.monthHistory||[]).length;
+    const r=baseAdv.apply(this,arguments);
+    const h=DB.monthHistory||[];
+    if(h.length>before&&label){const keep=h[h.length-1];DB.monthHistory=h.filter((x,i)=>i===h.length-1||x.month!==label);if(DB.monthHistory.length!==h.length)save();}
+    return r;
+  };
+  // The old bar chart is replaced by the profit & loss card
+  renderRevenueChart=function(){try{renderPL();}catch(e){console.warn('[P&L]',e);}};
+  const baseRev=renderRevenue;
+  renderRevenue=function(){const r=baseRev.apply(this,arguments);try{renderPL();}catch(e){console.warn('[P&L]',e);}return r;};
+  setTimeout(()=>{try{if(typeof _initComplete!=='undefined'&&_initComplete)plSafetySnapshot();}catch(e){}},8000);
+})();
+</script>
+
 </html>
