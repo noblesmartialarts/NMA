@@ -3702,6 +3702,10 @@ function renderScoreboard(elId){
   const venmo=reg.filter(s=>s.paidVenmo);
   const cash=reg.filter(s=>!s.paidVenmo);
   const fee=+sb.fee||31.50;
+  // What they actually paid you (each child's share of the Venmo/Zelle payment), or the Town rate if it wasn't logged
+  const paidFor=s=>s.regPayment&&+s.regPayment.amount&&(!s.regPayment.session||!sb.label||s.regPayment.session===sb.label);
+  const venmoAmt=venmo.reduce((a,s)=>a+(paidFor(s)?+s.regPayment.amount:fee),0);
+  const venmoEst=venmo.filter(s=>!paidFor(s)).length;
   const pct=active.length?Math.round(reg.length/active.length*100):0;
   const el=$(elId);if(!el)return;
   el.innerHTML=`<div class="scoreboard">
@@ -3712,7 +3716,7 @@ function renderScoreboard(elId){
     </div>
     <div class="sb-stats">
       <div class="sb-stat hi"><div class="sb-stat-lbl">Cash / Card revenue</div><div class="sb-stat-val">${fmt$(cash.length*fee)}</div><div class="sb-stat-sub">${cash.length} students × ${fmt$(fee)}</div></div>
-      <div class="sb-stat"><div class="sb-stat-lbl">Venmo (excluded)</div><div class="sb-stat-val">${fmt$(venmo.length*fee)}</div><div class="sb-stat-sub">${venmo.length} paid via Venmo</div></div>
+      <div class="sb-stat"><div class="sb-stat-lbl">Paid you directly</div><div class="sb-stat-val">${fmt$(venmoAmt)}</div><div class="sb-stat-sub">${venmo.length} paid by Venmo/Zelle${venmoEst?' · '+venmoEst+' amount'+(venmoEst!==1?'s':'')+' not logged (counted at '+fmt$(fee)+')':''}</div></div>
       <div class="sb-stat"><div class="sb-stat-lbl">Registration rate</div><div class="sb-stat-val">${pct}%</div><div class="sb-stat-sub">${reg.length} of ${active.length}</div></div>
       <div class="sb-stat"><div class="sb-stat-lbl">Unregistered</div><div class="sb-stat-val" style="color:${active.length-reg.length>0?'#f87171':'#4ade80'};">${active.length-reg.length}</div><div class="sb-stat-sub">Missing ${fmt$((active.length-reg.length)*fee)}</div></div>
     </div></div>`;
