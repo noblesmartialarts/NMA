@@ -3712,10 +3712,13 @@ function renderScoreboard(elId){
     <div class="sb-top">
       <div><div class="sb-title">📋 Registration — ${sb.label||'Current Month'}</div>
       <div class="sb-date">${sb.start&&sb.end?`Classes: ${fmtFull(sb.start)} – ${fmtFull(sb.end)}`:sb.start?`Starts: ${fmtFull(sb.start)}`:'Set class dates in Settings'} · ${fmt$(fee)}/student</div></div>
-      <button class="btn" style="background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.2);color:#fff;" onclick="openScoreboardSettings()">⚙ Settings</button>
+      <div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap;">
+        <div style="text-align:right;"><div class="sb-stat-lbl">Registration revenue</div><div style="font-family:var(--font-display);font-size:30px;font-weight:800;line-height:1.1;color:#4ade80;">${fmt$(cash.length*fee+venmoAmt)}</div><div class="sb-stat-sub">Town ${fmt$(cash.length*fee)} + direct ${fmt$(venmoAmt)}</div></div>
+        <button class="btn" style="background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.2);color:#fff;" onclick="openScoreboardSettings()">⚙ Settings</button>
+      </div>
     </div>
     <div class="sb-stats">
-      <div class="sb-stat hi"><div class="sb-stat-lbl">Cash / Card revenue</div><div class="sb-stat-val">${fmt$(cash.length*fee)}</div><div class="sb-stat-sub">${cash.length} students × ${fmt$(fee)}</div></div>
+      <div class="sb-stat hi"><div class="sb-stat-lbl">Town registration</div><div class="sb-stat-val">${fmt$(cash.length*fee)}</div><div class="sb-stat-sub">${cash.length} students × ${fmt$(fee)}</div></div>
       <div class="sb-stat"><div class="sb-stat-lbl">Paid you directly</div><div class="sb-stat-val">${fmt$(venmoAmt)}</div><div class="sb-stat-sub">${venmo.length} paid by Venmo/Zelle${venmoEst?' · '+venmoEst+' amount'+(venmoEst!==1?'s':'')+' not logged (counted at '+fmt$(fee)+')':''}</div></div>
       <div class="sb-stat"><div class="sb-stat-lbl">Registration rate</div><div class="sb-stat-val">${pct}%</div><div class="sb-stat-sub">${reg.length} of ${active.length}</div></div>
       <div class="sb-stat"><div class="sb-stat-lbl">Unregistered</div><div class="sb-stat-val" style="color:${active.length-reg.length>0?'#f87171':'#4ade80'};">${active.length-reg.length}</div><div class="sb-stat-sub">Missing ${fmt$((active.length-reg.length)*fee)}</div></div>
