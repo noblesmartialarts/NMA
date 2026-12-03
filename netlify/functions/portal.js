@@ -9,6 +9,8 @@
 //   me           {token}            → the family's portal view, filtered to the guardian's kids
 //   submit-intent{token, studentId, eventId, answers, note, focus, programFeedback, signedBy, affirm, studentSigned}
 //   submit-shop  {token, lines:[{itemId, qty, opts, studentId}], studentId?, note, surprise?, freeGift?:{studentId, opts}, replaces?}
+//   buddy-info   {ref}                  → public: is this family's Bring-a-Buddy invite open? (no sign-in)
+//   buddy-submit {ref, parentName, email, phone, kids:[{name, age}], note} → public: a friend signs up; lands in the CRM as a prospect
 //   cancel-shop  {token, orderId}  → cancels the family's own Holiday Shop order before the deadline  → Holiday Shop order (checked against the view's catalog)
 //
 // Staff ops (CRM session in Authorization header, owner/authorized users only):
@@ -59,6 +61,24 @@ function verifyPortal(token) {
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   try { const p = JSON.parse(unb64u(payload)); return p.p === 1 && p.e && p.x > Date.now() / 1000 ? p : null; } catch (e) { return null; }
 }
+
+// ── Bring-a-Buddy: each family's share link carries a signed, opaque ref ──
+function buddyRef(fid) {
+  const sig = b64u(crypto.createHmac('sha256', portalSecret()).update('buddy:' + fid).digest()).slice(0, 12);
+  return b64u(String(fid)) + '.' + sig;
+}
+function buddyFamily(ref) {
+  ref = String(ref || '');
+  if (!/^[A-Za-z0-9_-]{1,160}\.[A-Za-z0-9_-]{12}$/.test(ref)) return null;
+  const [a, s] = ref.split('.');
+  const fid = unb64u(a);
+  if (!fid || fid.length > 80) return null;
+  const want = buddyRef(fid).split('.')[1];
+  const x = Buffer.from(s), y = Buffer.from(want);
+  return x.length === y.length && crypto.timingSafeEqual(x, y) ? fid : null;
+}
+const easternToday = () => new Date(Date.now() - 5 * 3600e3).toISOString().slice(0, 10);
+const buddyOpen = b => !!(b && b.title && (!b.date || easternToday() <= b.date));
 
 function clientIp(event) {
   const h = event.headers || {};
@@ -182,6 +202,7 @@ async function familiesFor(gs) {
     out.contactPending = pc ? pc.payload.next : null;
     out.guardianPending = mine.filter(i => i.kind === 'guardian' && i.status === 'new').map(i => ({ name: i.payload.next.name, email: i.payload.next.email }));
     if (out.shop) out.shop = Object.assign({}, out.shop, { closed: today > out.shop.deadline });
+    if (out.buddy) out.buddy = buddyOpen(out.buddy) ? Object.assign({}, out.buddy, { ref: buddyRef(g.family_id) }) : null;
     out.shopOrders = mine.filter(i => i.kind === 'shop' && i.status !== 'dismissed' && i.status !== 'cancelled' && (!out.shop || (i.payload || {}).shopId === out.shop.id))
       .map(i => ({ id: i.id, at: i.created_at, studentName: i.payload.studentName || '', total: i.payload.total, lines: i.payload.lines || [], note: i.payload.note || '', surprise: !!i.payload.surprise, changed: !!i.payload.replaces }));
     return out;
@@ -214,6 +235,50 @@ async function noteDevice(email, device, event, ip, how) {
 
 async function parentOps(op, body, event) {
   const ip = clientIp(event);
+
+  // ── Bring-a-Buddy (public: the friend's parent isn't signed in) ──
+  if (op === 'buddy-info' || op === 'buddy-submit') {
+    const fid = buddyFamily(body.ref);
+    const closed = json(200, { live: false });
+    if (!fid) return json(404, { error: 'bad_link', message: 'This invite link isn\'t valid. Ask the family who shared it to send it again.' });
+    const v = (await rows('portal_views?id=eq.' + enc(fid) + '&select=data'))[0];
+    const b = v && v.data && v.data.buddy;
+    if (!buddyOpen(b)) return closed;
+    const famName = (v.data.family && v.data.family.name) || '';
+    const inviters = (v.data.students || []).map(s => s.first).filter(Boolean).slice(0, 4);
+    if (op === 'buddy-info') {
+      return json(200, { live: true, title: b.title, date: b.date || '', time: b.time || '', place: b.place || '', reward: b.reward || '', note: b.note || '', family: famName, kids: inviters });
+    }
+    if (body.website) return json(200, { ok: true }); // honeypot field — bots fill it, people never see it
+    const parentName = str(body.parentName, 120).trim();
+    const email = normEmail(body.email);
+    const phone = str(body.phone, 40).replace(/[^\d+()\-. ]/g, '').trim();
+    const kids = (Array.isArray(body.kids) ? body.kids : []).slice(0, 4)
+      .map(k => ({ name: str(k && k.name, 80).trim(), age: Math.round(+((k && k.age) || 0)) }))
+      .filter(k => k.name.length >= 2);
+    if (parentName.length < 2) return json(400, { error: 'Please enter your name.' });
+    if (!validEmail(email)) return json(400, { error: 'Please enter a valid email address.' });
+    if (!kids.length) return json(400, { error: 'Please add your child\'s name.' });
+    if (kids.some(k => !(k.age >= 3 && k.age <= 17))) return json(400, { error: 'Please enter each child\'s age (3–17).' });
+    const recent = await rows('portal_log?event=eq.buddy_submitted&ip=eq.' + enc(ip) + '&at=gt.' + enc(new Date(Date.now() - 3600e3).toISOString()) + '&select=id');
+    if (recent.length >= 5) return json(429, { error: 'Several sign-ups came from this device already. Please try again later or email Sensei Brandon.' });
+    const note = str(body.note, 600).trim();
+    const payload = { parentName, email, phone, kids, note, title: b.title, date: b.date || '', time: b.time || '', place: b.place || '', inviterFamily: famName, inviterKids: inviters };
+    await write('POST', 'portal_inbox', { family_id: fid, email, kind: 'buddy', payload, status: 'new', created_at: now() });
+    await log('buddy_submitted', email, fid, ip);
+    const kidList = kids.map(k => k.name + ' (' + k.age + ')').join(', ');
+    const when = (b.date ? longDate(b.date) : '') + (b.time ? ' at ' + b.time : '');
+    await sendEmail(S.OWNER_EMAIL, '[NMA] Bring-a-Buddy sign-up: ' + kids.map(k => k.name).join(', ') + (famName ? ' (invited by the ' + famName + ' family)' : ''),
+      'New Bring-a-Buddy sign-up' + (when ? ' for ' + when : '') + '\n\nKids: ' + kidList + '\nParent: ' + parentName + '\nEmail: ' + email + (phone ? '\nPhone: ' + phone : '') + (note ? '\nNote: ' + note : '') +
+      '\nInvited by: ' + (famName ? 'the ' + famName + ' family' : 'a current family') + (inviters.length ? ' (' + inviters.join(', ') + ')' : '') + '\n\nThey\'ll show up as prospects in the CRM the next time it checks the portal.', email);
+    await sendEmail(email, 'You\'re on the list for ' + b.title,
+      'Hi there,\n\nThanks for signing up! ' + kids.map(k => k.name).join(' and ') + (kids.length > 1 ? ' are' : ' is') + ' on the list for ' + b.title + (when ? ' on ' + when : '') + '.' +
+      (b.place ? '\n\nWhere: ' + b.place : '') +
+      '\n\nWhat to bring: comfortable clothes they can move in (no uniform needed) and a water bottle. We train barefoot, so socks and shoes come off on the mat.' +
+      (inviters.length ? '\n\n' + inviters.join(' and ') + (inviters.length > 1 ? ' are' : ' is') + ' excited to train with them!' : '') +
+      '\n\nQuestions? Just reply to this email.\n\nSensei Brandon Noble\nNoble\'s Martial Arts\nnoblesmartialarts.com · 916-768-1347');
+    return json(200, { ok: true });
+  }
 
   if (op === 'request-code') {
     const email = normEmail(body.email);

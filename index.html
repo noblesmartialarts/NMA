@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Noble's Martial Arts — CRM v4</title>
 <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png"/>
 <link rel="icon" type="image/png" sizes="16x16" href="assets/favicon-16.png"/>
@@ -310,10 +310,136 @@ tbody td{font-size:11px!important;}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://accounts.google.com/gsi/client" async></script>
 <link rel="manifest" href="/manifest.json">
-<meta name="theme-color" content="#1a1a1a">
+<meta name="theme-color" content="#0b0b14">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="NMA CRM">
+<style id="ux-2026">
+/* ══════════════════════════════════════════════════════
+   UX REFRESH (Dec 2026) — one layer on top of the original styles.
+   Desktop: calmer surfaces, NMA indigo accent, rounder cards.
+   Phone (≤768px): app shell with a top bar, bottom tabs and a slide-out menu.
+   ══════════════════════════════════════════════════════ */
+:root{
+  --brand:#2f2bd9;--brand-strong:#1f1ab8;--brand-soft:rgba(47,43,217,.09);--accent:#2f2bd9;
+  --paper:#f5f5f8;--border:#e7e6ee;--border-strong:#cfcddb;
+  --shadow-sm:0 1px 2px rgba(20,18,40,.05);
+  --shadow:0 1px 2px rgba(20,18,40,.04),0 6px 20px rgba(20,18,40,.05);
+  --radius:14px;
+}
+html.dark-mode,body.dark-mode{--paper:#111118;--surface:#1b1b24;--border:#2c2b38;--border-strong:#3c3b4a;--brand-soft:rgba(120,116,255,.16);}
+body{-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility;}
+::selection{background:rgba(47,43,217,.18);}
+*{scrollbar-width:thin;scrollbar-color:var(--border-strong) transparent;}
+
+/* Sidebar */
+.sidebar{background:linear-gradient(180deg,#14131f 0%,#0b0b14 100%);}
+body.dark-mode .sidebar{background:linear-gradient(180deg,#0e0e16 0%,#08080e 100%);}
+.sidebar-logo .wordmark{letter-spacing:.01em;}
+.nav-item{margin:1px 10px;padding:8px 12px;border-radius:9px;border-left:none;}
+.nav-item:hover{background:rgba(255,255,255,.06);}
+.nav-item.active{background:linear-gradient(90deg,rgba(99,96,255,.32),rgba(99,96,255,.12));color:#fff;box-shadow:inset 2px 0 0 #8b88ff;}
+.nav-item.active svg{opacity:1;color:#b9b7ff;}
+.nav-section-label{padding:14px 22px 5px;}
+
+/* Page + surfaces */
+.page{padding:30px 36px 48px;}
+.page-title{font-size:27px;letter-spacing:-.01em;}
+.stat-card,.table-wrap,.inv-card,.backup-card,.card,.pf-card,.curr-card{border-radius:var(--radius);box-shadow:var(--shadow);border-color:var(--border);}
+.stat-card{transition:transform .15s,box-shadow .15s;}
+.stat-card:hover{transform:translateY(-1px);box-shadow:0 2px 4px rgba(20,18,40,.05),0 10px 26px rgba(20,18,40,.07);}
+.stat-value{letter-spacing:-.01em;}
+.modal{border-radius:18px;box-shadow:0 30px 80px rgba(10,8,40,.28);}
+.modal-backdrop{background:rgba(12,10,30,.48);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);}
+
+/* Buttons + inputs */
+.btn{border-radius:9px;transition:background .15s,border-color .15s,box-shadow .15s,transform .05s;}
+.btn:active{transform:translateY(1px);}
+.btn.primary{background:var(--brand);border-color:var(--brand);box-shadow:0 1px 2px rgba(47,43,217,.25);}
+.btn.primary:hover{background:var(--brand-strong);border-color:var(--brand-strong);}
+.form-input,.form-select,.table-toolbar input[type=text],.table-toolbar select{border-radius:9px;transition:border-color .15s,box-shadow .15s;}
+.form-input:focus,.form-select:focus,.table-toolbar input:focus,.table-toolbar select:focus,textarea:focus{border-color:var(--brand)!important;box-shadow:0 0 0 3px var(--brand-soft);outline:none;}
+
+/* Tables */
+thead th{background:color-mix(in srgb,var(--paper) 70%,var(--surface));font-weight:600;}
+tbody tr{transition:background .1s;}
+tbody tr:hover{background:var(--brand-soft);}
+.table-wrap{overflow:auto;}
+
+/* Mobile shell — hidden on desktop */
+#m-topbar,#m-tabbar,#m-scrim{display:none;}
+
+@media(max-width:768px){
+  html,body{overscroll-behavior-y:none;}
+  body{font-size:15px;}
+  .app{display:block;}
+  /* Sidebar becomes a slide-out menu */
+  .sidebar{position:fixed;top:0;left:0;bottom:0;z-index:1200;width:84vw;max-width:310px;min-width:0;height:100%;
+    transform:translateX(-105%);transition:transform .25s cubic-bezier(.2,.8,.2,1);box-shadow:0 0 40px rgba(0,0,0,.35);
+    padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);}
+  body.m-menu .sidebar{transform:none;}
+  .sidebar-logo .wordmark,.sidebar-logo .sub,.nav-item span,.nav-section-label{display:revert;}
+  .nav-section-label{display:flex;}
+  .nav-item{justify-content:flex-start;padding:12px 14px;font-size:15px;}
+  .nav-item svg{width:18px;height:18px;}
+  #m-scrim{display:block;position:fixed;inset:0;z-index:1150;background:rgba(10,8,30,.45);opacity:0;pointer-events:none;transition:opacity .2s;}
+  body.m-menu #m-scrim{opacity:1;pointer-events:auto;}
+
+  /* Top app bar */
+  #m-topbar{display:flex;position:sticky;top:0;z-index:1000;align-items:center;gap:6px;
+    padding:calc(env(safe-area-inset-top) + 6px) 8px 6px;min-height:56px;
+    background:color-mix(in srgb,var(--paper) 86%,transparent);backdrop-filter:saturate(1.6) blur(14px);-webkit-backdrop-filter:saturate(1.6) blur(14px);
+    border-bottom:1px solid var(--border);}
+  #m-topbar button{width:42px;height:42px;border:none;background:none;border-radius:12px;color:var(--ink);display:grid;place-items:center;font-size:18px;cursor:pointer;}
+  #m-topbar button:active{background:var(--brand-soft);}
+  #m-topbar svg{width:22px;height:22px;}
+  #m-title{flex:1;min-width:0;font-family:var(--font-display);font-weight:700;font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+
+  /* Bottom tabs */
+  #m-tabbar{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:1000;
+    padding:6px 4px calc(env(safe-area-inset-bottom) + 6px);
+    background:color-mix(in srgb,var(--surface) 90%,transparent);backdrop-filter:saturate(1.6) blur(14px);-webkit-backdrop-filter:saturate(1.6) blur(14px);
+    border-top:1px solid var(--border);}
+  #m-tabbar button{display:flex;flex-direction:column;align-items:center;gap:3px;border:none;background:none;color:var(--ink-muted);
+    font:600 10.5px var(--font-body);padding:5px 0;border-radius:12px;cursor:pointer;-webkit-tap-highlight-color:transparent;}
+  #m-tabbar svg{width:23px;height:23px;}
+  #m-tabbar button.on{color:var(--brand);}
+  body.dark-mode #m-tabbar button.on{color:#9c99ff;}
+  #m-tabbar button.on svg{transform:translateY(-1px);}
+
+  .main{overflow:visible;padding-bottom:calc(80px + env(safe-area-inset-bottom));}
+  .page{padding:12px 14px 24px;max-width:none;}
+  .page-header{margin-bottom:14px;}
+  /* Side-by-side panels stack, and wide tables scroll inside their card instead of widening the page */
+  .page [style*="grid-template-columns:1fr 1fr"],.page [style*="grid-template-columns: 1fr 1fr"],.page [style*="grid-template-columns:2fr"],.page [style*="grid-template-columns:repeat(3"],.page [style*="grid-template-columns:repeat(4"]{grid-template-columns:1fr!important;}
+  .page [style*="display:grid"]>*,.page [style*="display: grid"]>*{min-width:0;}
+  .page{overflow-x:clip;}
+  .table-wrap{max-width:100%;}
+  .page-header .page-title{display:none;}
+  .stats-row,.sb-stats{grid-template-columns:repeat(2,1fr);gap:10px;}
+  .stat-card{padding:13px 14px;}
+  .stat-value{font-size:22px;}
+  .table-wrap{border-radius:12px;-webkit-overflow-scrolling:touch;}
+  .table-toolbar{gap:8px;padding:10px 12px;}
+  .table-toolbar input[type=text]{width:100%;flex:1 1 100%;}
+  /* 16px inputs stop iPhone from zooming in on focus */
+  input,select,textarea,.form-input,.form-select{font-size:16px!important;}
+  .btn{min-height:40px;}
+  .btn.small{min-height:34px;}
+  /* Modals open as bottom sheets */
+  .modal-backdrop{align-items:flex-end;padding:0;}
+  .modal{max-width:none!important;width:100%;max-height:92vh;border-radius:20px 20px 0 0;padding-bottom:env(safe-area-inset-bottom);
+    animation:m-sheet .22s cubic-bezier(.2,.8,.2,1);}
+  .modal-header{position:sticky;top:0;background:var(--surface);z-index:2;padding:16px 18px 12px;}
+  @keyframes m-sheet{from{transform:translateY(30px);opacity:.6}to{transform:none;opacity:1}}
+  #undo-bar{display:none!important;}
+  #sync-badge{left:50%;transform:translate(-50%,5px);bottom:calc(84px + env(safe-area-inset-bottom));}
+  #sync-badge.show{transform:translate(-50%,0);}
+  #user-menu{top:calc(env(safe-area-inset-top) + 58px);}
+}
+</style>
 </head>
 <body>
 <div id="login-overlay" style="display:none;">
@@ -6701,20 +6827,95 @@ function toggleEligibilityOverride(sid){
 // ══════════════════════════════════════════════════════
 // ROSTER IMPORT — PARSE + PREVIEW
 // ══════════════════════════════════════════════════════
+// DOB parsing — Excel serials (RecDesk stores DOB as a date-formatted number) and text dates.
+// 36526 (2000-01-01) is RecConnect's "not provided" placeholder, so it is skipped.
+function parseRosterDob(raw){
+  const s=String(raw==null?'':raw).trim();
+  if(!s)return '';
+  const pad=n=>String(n).padStart(2,'0');
+  const iso=(y,m,d)=>{
+    y=+y;m=+m;d=+d;
+    if(!y||!m||!d||m>12||d>31)return '';
+    const now=new Date();
+    if(y<1920||y>now.getFullYear())return '';
+    const out=y+'-'+pad(m)+'-'+pad(d);
+    return out==='2000-01-01'?'':out;
+  };
+  if(/^\d+(\.\d+)?$/.test(s)){
+    const n=Math.floor(parseFloat(s));
+    if(n>7000&&n<80000&&n!==36526){
+      const d=new Date(Date.UTC(1899,11,30)+n*86400000);
+      return iso(d.getUTCFullYear(),d.getUTCMonth()+1,d.getUTCDate());
+    }
+    return '';
+  }
+  let m=s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if(m)return iso(m[1],m[2],m[3]);
+  m=s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/);
+  if(m){
+    let y=m[3];
+    if(y.length===2){const cy=new Date().getFullYear()%100;y=(+y>cy?'19':'20')+y;}
+    return iso(y,m[1],m[2]);
+  }
+  const d=new Date(s);
+  return isNaN(d.getTime())?'':iso(d.getFullYear(),d.getMonth()+1,d.getDate());
+}
+
 function tryParseNames(rows){
   if(!rows.length)return[];
-  // Find header row
+  // ── Header-based mapping (RecDesk exports change column order between reports) ──
+  let hdrRow=-1,col={};
+  for(let r=0;r<Math.min(rows.length,8);r++){
+    const cells=rows[r].map(c=>String(c||'').trim().toLowerCase());
+    const li=cells.findIndex(c=>c==='last name'||c==='last'),fi=cells.findIndex(c=>c==='first name'||c==='first');
+    if(li>=0&&fi>=0){
+      hdrRow=r;
+      const find=(...tests)=>cells.findIndex(c=>tests.some(t=>t instanceof RegExp?t.test(c):c===t));
+      col={
+        last:li,first:fi,
+        dob:find(/date of birth/,/birth ?date/,'dob','birthday','birthdate'),
+        email:find('email address','email','student email'),
+        mobile:find('mobile phone','cell phone','student cell phone'),
+        home:find('home phone'),
+        hoh1Name:find(/^hoh 1 name/,/^parent( 1)? name/,/^guardian( 1)? name/),
+        hoh1Cell:find(/^hoh 1 cell/,/^hoh 1 mobile/),
+        hoh1Home:find(/^hoh 1 home/),
+        hoh1Email:find(/^hoh 1 email/,/^parent( 1)? email/,/^guardian( 1)? email/),
+        hoh2Name:find(/^hoh 2 name/,/^parent 2 name/,/^guardian 2 name/),
+        hoh2Cell:find(/^hoh 2 cell/),
+        hoh2Email:find(/^hoh 2 email/,/^parent 2 email/,/^guardian 2 email/)
+      };
+      break;
+    }
+  }
+  const parsed=[];
+  if(hdrRow>=0){
+    const g=(row,i)=>i>=0?String(row[i]==null?'':row[i]).trim():'';
+    const richCols=['dob','email','mobile','home','hoh1Name','hoh1Cell','hoh1Home','hoh1Email','hoh2Name','hoh2Email'];
+    const isRich=richCols.some(k=>col[k]>=0);
+    for(let r=hdrRow+1;r<rows.length;r++){
+      const row=rows[r];
+      const last=g(row,col.last),first=g(row,col.first);
+      if(!first||!last||first.length<2||last.length<2)continue;
+      if(/\d/.test(first)&&/\d/.test(last))continue;
+      if(!isRich){parsed.push({first,last,isRich:false});continue;}
+      const email=g(row,col.hoh1Email)||g(row,col.email)||g(row,col.hoh2Email);
+      const phone=g(row,col.hoh1Cell)||g(row,col.mobile)||g(row,col.hoh1Home)||g(row,col.home)||g(row,col.hoh2Cell);
+      const parent=g(row,col.hoh1Name)||g(row,col.hoh2Name);
+      const dob=parseRosterDob(g(row,col.dob));
+      parsed.push({first,last,email,phone,parent,dob,isRich:true});
+    }
+    return parsed;
+  }
+  // ── Fallback: no header row — legacy positional layout ──
   let dataStart=0;
   for(let r=0;r<Math.min(rows.length,5);r++){
     const row=rows[r].map(c=>String(c||'').trim());
-    const joined=row.join('|').toLowerCase();
-    if(joined.includes('last')&&joined.includes('first')){dataStart=r+1;break;}
     const c0ok=!row[0]||/^\d+$/.test(row[0]);
     if(c0ok&&row[1]&&/^[A-Za-z]/.test(row[1])){dataStart=r;break;}
   }
   const totalCols=rows.slice(dataStart,dataStart+5).reduce((m,r)=>Math.max(m,r.length),0);
   const isRich=totalCols>=7;
-  const parsed=[];
   for(let r=dataStart;r<rows.length;r++){
     const row=rows[r].map(c=>String(c||'').trim());
     if(row.every(c=>!c))continue;
@@ -6724,48 +6925,14 @@ function tryParseNames(rows){
     if(/\d/.test(first)&&/\d/.test(last))continue;
     if(!isRich){parsed.push({first,last,isRich:false});continue;}
     const has15=totalCols>=15;
-    // Parse DOB — handles Excel serial numbers AND date strings
-    const dobRaw=String(row[3]||'').trim();
-    let dob='';
-    if(dobRaw){
-      const n=parseFloat(String(dobRaw).replace(/,/g,''));
-      if(!isNaN(n)&&n>10000&&n<60000&&n!==36526){
-        // Excel serial date (days since Dec 30 1899, accounting for Lotus bug)
-        // Skip 36526 = 2000-01-01 which RecConnect uses as placeholder when DOB not provided
-        const msPerDay=86400000;
-        const excelEpoch=Date.UTC(1899,11,30);
-        const d=new Date(excelEpoch+n*msPerDay);
-        if(!isNaN(d.getTime())){
-          dob=d.getUTCFullYear()+'-'+String(d.getUTCMonth()+1).padStart(2,'0')+'-'+String(d.getUTCDate()).padStart(2,'0');
-        }
-      } else {
-        // Try parsing date strings: M/D/YYYY, MM-DD-YYYY, YYYY-MM-DD, etc.
-        const raw=String(dobRaw).trim();
-        const mdyMatch=raw.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
-        if(mdyMatch){
-          const yr=mdyMatch[3].length===2?'20'+mdyMatch[3]:mdyMatch[3];
-          dob=yr+'-'+mdyMatch[1].padStart(2,'0')+'-'+mdyMatch[2].padStart(2,'0');
-        } else if(/^\d{4}-\d{2}-\d{2}$/.test(raw)){
-          dob=raw; // already ISO format
-        } else if(raw){
-          // Try native Date parsing as last resort
-          const d=new Date(raw);
-          if(!isNaN(d.getTime())&&d.getFullYear()>1950){
-            dob=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-          }
-        }
-      }
-    }
+    const dob=parseRosterDob(row[3]);
     const hoh1Name=has15?(row[7]||''):(row[6]||'');
     const hoh1Cell=has15?(row[9]||''):(row[8]||'');
     const hoh1Email=has15?(row[10]||''):(row[9]||'');
     const hoh2Name=has15?(row[11]||''):(row[10]||'');
     const hoh2Email=has15?(row[14]||''):(row[13]||'');
-    const mobilePhone=row[5]||'';
-    const homePhone=row[4]||'';
-    const studentEmail=has15?(row[6]||''):'';
-    const email=hoh1Email||studentEmail||hoh2Email||'';
-    const phone=hoh1Cell||mobilePhone||homePhone||'';
+    const email=hoh1Email||(has15?(row[6]||''):'')||hoh2Email||'';
+    const phone=hoh1Cell||row[5]||row[4]||'';
     const parent=hoh1Name||hoh2Name||'';
     parsed.push({first,last,email,phone,parent,dob,isRich:true});
   }
@@ -7097,61 +7264,90 @@ function importRosterFile(input){
     }
     wb=new Uint8Array(wb.slice(0,wbSize));
     const sst=[],cells={};
+    // Collect records first so the SST can be read across CONTINUE (0x003C) records —
+    // larger rosters overflow one 8224-byte SST record and used to lose or shift strings.
+    const recs=[];
     let pos=0;
     while(pos<wb.length-4){
       const rt=(wb[pos]|(wb[pos+1]<<8)),rl=(wb[pos+2]|(wb[pos+3]<<8));
       if(pos+4+rl>wb.length)break;
-      const rd=wb.subarray(pos+4,pos+4+rl);
-      if(rt===0x00FC&&rd.length>=8){
-        const unique=(rd[4]|(rd[5]<<8)|(rd[6]<<16)|(rd[7]<<24));let p=8;
-        for(let n=0;n<unique;n++){
-          if(p>=rd.length)break;
-          const nc=(rd[p]|(rd[p+1]<<8)),fl=rd[p+2]||0;p+=3;
-          let rich=0,phon=0;
-          if(fl&8&&p<rd.length){rich=rd[p];p++;}
-          if(fl&4&&p+3<rd.length){phon=(rd[p]|(rd[p+1]<<8)|(rd[p+2]<<16)|(rd[p+3]<<24));p+=4;}
-          p+=rich*4+phon;
-          let s='';
-          if(fl&1){for(let j=0;j<nc;j++){s+=String.fromCharCode(rd[p]|(rd[p+1]<<8));p+=2;}}
-          else{for(let j=0;j<nc;j++){s+=String.fromCharCode(rd[p]);p++;}}
-          sst.push(s);
+      recs.push({rt,rd:wb.subarray(pos+4,pos+4+rl)});
+      pos+=4+rl;
+    }
+    function readSST(segs){
+      let si=0,p=0;
+      const seg=()=>segs[si];
+      const need=n=>{while(si<segs.length&&p+n>seg().length&&p>=seg().length){si++;p=0;}};
+      const byte=()=>{if(p>=seg().length){si++;p=0;}return seg()[p++];};
+      const u16=()=>byte()|(byte()<<8);
+      const u32=()=>(byte()|(byte()<<8)|(byte()<<16)|(byte()<<24))>>>0;
+      const skip=n=>{while(n>0&&si<segs.length){const take=Math.min(n,seg().length-p);p+=take;n-=take;if(n>0){si++;p=0;}}};
+      u32();const unique=u32();
+      for(let n=0;n<unique&&si<segs.length;n++){
+        if(p>=seg().length){si++;p=0;if(si>=segs.length)break;}
+        const nc=u16();let fl=byte();
+        let rich=0,phon=0;
+        if(fl&8)rich=u16();
+        if(fl&4)phon=u32();
+        let s='',left=nc;
+        while(left>0&&si<segs.length){
+          if(p>=seg().length){si++;p=0;if(si>=segs.length)break;fl=seg()[p++];}
+          const wide=fl&1;
+          while(left>0&&p<seg().length){
+            if(wide){s+=String.fromCharCode(seg()[p]|(seg()[p+1]<<8));p+=2;}
+            else{s+=String.fromCharCode(seg()[p]);p++;}
+            left--;
+          }
         }
+        skip(rich*4+phon);
+        sst.push(s);
+      }
+    }
+    function rkValue(rk){
+      rk=rk>>>0;let v;
+      if(rk&0x02){v=(rk&0x80000000)?-(((~rk)>>>2)+1):(rk>>>2);}
+      else{
+        // RK holds the top 30 bits of a little-endian IEEE double
+        const b=new Uint8Array(8);
+        b[4]=rk&0xFC;b[5]=(rk>>>8)&0xFF;b[6]=(rk>>>16)&0xFF;b[7]=(rk>>>24)&0xFF;
+        v=new DataView(b.buffer).getFloat64(0,true);
+      }
+      if(rk&0x01)v=v/100;
+      return v;
+    }
+    for(let i=0;i<recs.length;i++){
+      const {rt,rd}=recs[i];
+      if(rt===0x00FC&&rd.length>=8){
+        const segs=[rd];
+        while(i+1<recs.length&&recs[i+1].rt===0x003C){segs.push(recs[i+1].rd);i++;}
+        try{readSST(segs);}catch(err){console.warn('[RosterImport] SST',err);}
       } else if(rt===0x00FD&&rd.length>=10){
-        const r=(rd[0]|(rd[1]<<8)),c=(rd[2]|(rd[3]<<8)),idx=(rd[6]|(rd[7]<<8)|(rd[8]<<16)|(rd[9]<<24));
+        const r=(rd[0]|(rd[1]<<8)),c=(rd[2]|(rd[3]<<8)),idx=(rd[6]|(rd[7]<<8)|(rd[8]<<16)|(rd[9]<<24))>>>0;
         if(idx<sst.length)cells[r+'_'+c]=sst[idx];
-      } else if(rt===0x0204&&rd.length>=6){
-        const r=(rd[0]|(rd[1]<<8)),c=(rd[2]|(rd[3]<<8)),sl=(rd[4]|(rd[5]<<8));
-        let s='';for(let j=0;j<sl;j++)s+=String.fromCharCode(rd[6+j]);
+      } else if(rt===0x0204&&rd.length>=8){
+        // LABEL (BIFF8: u16 length, flags byte, then chars)
+        const r=(rd[0]|(rd[1]<<8)),c=(rd[2]|(rd[3]<<8)),sl=(rd[6]|(rd[7]<<8));
+        const wide=rd.length>8&&(rd[8]&1);let s='';
+        if(rd.length>=9+sl){for(let j=0;j<sl;j++)s+=wide?String.fromCharCode(rd[9+j*2]|(rd[10+j*2]<<8)):String.fromCharCode(rd[9+j]);}
+        else{for(let j=0;j<sl&&6+j<rd.length;j++)s+=String.fromCharCode(rd[6+j]);}
         cells[r+'_'+c]=s;
       } else if(rt===0x0203&&rd.length>=14){
-        // Number record (double float)
         const r=(rd[0]|(rd[1]<<8)),c=(rd[2]|(rd[3]<<8));
-        const view=new DataView(rd.buffer,rd.byteOffset+6,8);
-        const v=view.getFloat64(0,true);
-        cells[r+'_'+c]=String(v);
+        cells[r+'_'+c]=String(new DataView(rd.buffer,rd.byteOffset+6,8).getFloat64(0,true));
       } else if(rt===0x027E&&rd.length>=10){
-        // RK record — use unsigned ops throughout to avoid sign-extension bugs
         const r=(rd[0]|(rd[1]<<8)),c=(rd[2]|(rd[3]<<8));
-        const rk=((rd[6]|(rd[7]<<8)|(rd[8]<<16)|(rd[9]<<24))>>>0);
-        let v;
-        if(rk&0x02){
-          // Integer: upper 30 bits are the value (signed)
-          v=(rk&0x80000000)?(-(((~rk)>>>2)+1)):(rk>>>2);
-        } else {
-          // IEEE 754 double with lower 2 bits zeroed
-          const b=new Uint8Array(8);
-          b[4]=rk&0xFC;b[5]=(rk>>>8)&0xFF;b[6]=(rk>>>16)&0xFF;b[7]=(rk>>>24)&0xFF;
-          v=new DataView(b.buffer).getFloat64(0,false);
+        cells[r+'_'+c]=String(rkValue(rd[6]|(rd[7]<<8)|(rd[8]<<16)|(rd[9]<<24)));
+      } else if(rt===0x00BD&&rd.length>=6){
+        // MULRK — several numeric cells (dates included) in one record
+        const r=(rd[0]|(rd[1]<<8)),c0=(rd[2]|(rd[3]<<8));
+        const n=Math.floor((rd.length-6)/6);
+        for(let k=0;k<n;k++){
+          const o=4+k*6;
+          cells[r+'_'+(c0+k)]=String(rkValue(rd[o+2]|(rd[o+3]<<8)|(rd[o+4]<<16)|(rd[o+5]<<24)));
         }
-        if(rk&0x01)v=v/100;
-        cells[r+'_'+c]=String(v);
       } else if(rt===0x0201&&rd.length>=8){
-        // Old Integer record (deprecated)
-        const r=(rd[0]|(rd[1]<<8)),c=(rd[2]|(rd[3]<<8));
-        const v=(rd[6]|(rd[7]<<8));
-        cells[r+'_'+c]=String(v);
+        // BLANK cell — nothing to store
       }
-      pos+=4+rl;
     }
     if(!Object.keys(cells).length)return null;
     const maxRow=Math.max(...Object.keys(cells).map(k=>+k.split('_')[0]));
@@ -9772,7 +9968,7 @@ function renderProspects() {
     var smsBtn = t.phone ? '<button class="btn small" onclick="smsOneProspect(' + t.id + ')" title="Send SMS">📱</button>' : '';
     var mailBtn = t.email ? '<button class="btn small" onclick="openQuickEmail(\'' + emailKey('p',t.id) + '\')" title="Send Email">✉</button>' : '';
     return '<tr>' +
-      '<td><strong style="font-size:13px;">' + (t.name||'—') + '</strong>' + (t.group ? '<div style="font-size:11px;color:var(--ink-muted);">' + t.group + '</div>' : '') + '</td>' +
+      '<td><strong style="font-size:13px;">' + (t.name||'—') + '</strong>' + (t.age ? ' <span style="font-size:11px;color:var(--ink-muted);">· age ' + t.age + '</span>' : '') + (t.referredBy ? '<div style="font-size:11px;color:var(--blue);font-weight:600;">🤝 Buddy of the ' + t.referredBy + ' family</div>' : '') + '</td>' +
       '<td style="font-size:12px;">' + (t.parent||'') + (t.phone ? '<div style="font-size:11px;color:var(--ink-faint);">' + t.phone + '</div>' : '') + '</td>' +
       '<td style="font-size:12px;">' + (t.group||'—') + '</td>' +
       '<td style="font-size:12px;">' + (t.date ? fmtDate(t.date) : '—') + '</td>' +
@@ -9829,7 +10025,10 @@ function saveProspect() {
   if (!DB.prospects) DB.prospects = [];
   if (_editingProspectId) {
     var idx = DB.prospects.findIndex(function(x){return x.id===_editingProspectId;});
-    if (idx >= 0) DB.prospects[idx] = prospect;
+    if (idx >= 0) {
+      ['source','sourceId','referredBy','referredFamilyId','age'].forEach(function(k){ if (DB.prospects[idx][k] != null) prospect[k] = DB.prospects[idx][k]; });
+      DB.prospects[idx] = prospect;
+    }
   } else {
     DB.prospects.unshift(prospect);
   }
@@ -17010,6 +17209,7 @@ function portalViewFor(f){
     students,
     balance:{items,total:Math.round(items.reduce((a,i)=>a+i.amount,0)*100)/100},
     shop:portalShopFor(f),
+    buddy:portalBuddyFor(f),
     guardians:(f.contacts||[]).filter(c=>c.email).map(c=>({name:c.name||'',email:famNormEmail(c.email),phone:c.phone||'',studentIds:c.students&&c.students.length?c.students:null})),
     school:{
       announcement:cfg.announcement||'',challenge:DB.challengeOfMonth||'',payInfo:cfg.payInfo||'',
@@ -17104,6 +17304,80 @@ const HS_DESIGN_IMG={'Original NMA Logo':HS_JF+'logo_original_1000_f99bbbb492825
 // Product photos live on the website (noblesmartialarts.com/shop-img/<item id>.jpg).
 ['spar-set','spar-duffle','brave-gloves','brave-headgear','brave-shins','student-headgear','rebreak','target','gameness','wavemaster','belt-display','foam-chux','wood-chux','chrome-chux','chrome-bo','body-shield','escrima','duffle','cloth-shins','mouthpiece','mouth-case']
   .forEach(id=>{const i=HOLIDAY_SHOP.items.find(x=>x.id===id);if(i)i.img='/shop-img/'+(id==='spar-duffle'?'spar-set':id)+'.jpg';});
+// ── Bring-a-Buddy: a share card in the portal, switched on only around a buddy class ──
+function portalBuddyCfg(){
+  const c=portalCfg();
+  if(!c.buddy||typeof c.buddy!=='object'){
+    c.buddy={mode:'off',title:'Bring-a-Buddy Day',date:'',time:'',place:'Wake Forest Community House, 133 W. Owen Ave',
+      reward:'Bring a friend to class and earn a Buddy stripe!',note:'',
+      families:(DB.families||[]).filter(f=>/\bnoble\b/i.test(f.name||'')).map(f=>f.id)};
+  }
+  if(!Array.isArray(c.buddy.families))c.buddy.families=[];
+  return c.buddy;
+}
+function portalBuddyFor(f){
+  const b=portalBuddyCfg();
+  if(!(b.mode==='live'||(b.mode==='preview'&&b.families.map(String).includes(String(f.id)))))return null;
+  if(b.date&&localToday()>b.date)return null;
+  return {title:b.title||'Bring-a-Buddy Day',date:b.date||'',time:b.time||'',place:b.place||'',reward:b.reward||'',note:b.note||'',preview:b.mode==='preview'};
+}
+function buddyProspects(){return (DB.prospects||[]).filter(p=>p.source==='Bring-a-Buddy');}
+function buddySet(k,v){portalBuddyCfg()[k]=v;save();portalPublish(true).catch(()=>{});}
+function buddyToggleFam(id,on){const b=portalBuddyCfg();const a=b.families.map(String).filter(x=>x!==String(id));if(on)a.push(String(id));b.families=a;save();portalPublish(true).catch(()=>{});}
+function buddySettingsHTML(){
+  const b=portalBuddyCfg();
+  const fams=(DB.families||[]).filter(f=>(f.contacts||[]).some(c=>c.portal)).sort((a,b2)=>String(a.name).localeCompare(String(b2.name)));
+  const ps=buddyProspects();const byFam={};ps.forEach(p=>{const k=p.referredBy||'—';byFam[k]=(byFam[k]||0)+1;});
+  const top=Object.keys(byFam).sort((a,b2)=>byFam[b2]-byFam[a]).slice(0,5);
+  const modeLabel={off:'Off — hidden in the portal',preview:'Preview — only the families checked below',live:'On — every portal family can invite a buddy'};
+  const past=b.date&&localToday()>b.date;
+  return `<div class="form-label" style="margin-top:14px;">🤝 Bring-a-Buddy <span style="font-weight:400;color:var(--ink-muted);">— families share a link; friends sign up and land in Prospects</span></div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;">
+      <select class="form-input" style="max-width:340px;" onchange="buddySet('mode',this.value);renderFamilies();">${['off','preview','live'].map(m=>`<option value="${m}" ${b.mode===m?'selected':''}>${modeLabel[m]}</option>`).join('')}</select>
+      <span>${ps.length} buddy sign-up${ps.length!==1?'s':''} · ${ps.filter(p=>p.status==='enrolled').length} enrolled · <a href="#" onclick="nav('prospects');return false;">Open Prospects →</a></span>
+    </div>
+    ${past&&b.mode!=='off'?`<div style="font-size:12px;color:var(--red);margin-top:6px;font-weight:600;">The buddy date has passed, so the card is hidden. Set a new date or switch it off.</div>`:''}
+    ${b.mode==='live'&&!past?`<div style="font-size:12px;color:var(--green);margin-top:6px;font-weight:600;">On: every family with portal access sees the invite card until ${b.date?fmtFull(b.date):'you switch it off'}.</div>`:''}
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-top:8px;">
+      <div class="form-group" style="margin:0;"><label class="form-label">Title</label><input class="form-input" value="${famEsc(b.title)}" onchange="buddySet('title',this.value.trim())"></div>
+      <div class="form-group" style="margin:0;"><label class="form-label">Buddy class date</label><input type="date" class="form-input" value="${famEsc(b.date)}" onchange="buddySet('date',this.value);renderFamilies();"></div>
+      <div class="form-group" style="margin:0;"><label class="form-label">Time</label><input class="form-input" value="${famEsc(b.time)}" placeholder="e.g. their child's usual class time" onchange="buddySet('time',this.value.trim())"></div>
+      <div class="form-group" style="margin:0;"><label class="form-label">Where</label><input class="form-input" value="${famEsc(b.place)}" onchange="buddySet('place',this.value.trim())"></div>
+      <div class="form-group" style="margin:0;grid-column:1/-1;"><label class="form-label">Reward line (shown to your students' families)</label><input class="form-input" value="${famEsc(b.reward)}" onchange="buddySet('reward',this.value.trim())"></div>
+      <div class="form-group" style="margin:0;grid-column:1/-1;"><label class="form-label">Note for the friend's parents (optional)</label><textarea class="form-input" rows="2" placeholder="e.g. Free class — no experience needed." onchange="buddySet('note',this.value.trim())">${famEsc(b.note)}</textarea></div>
+    </div>
+    ${b.mode==='preview'?`<div style="display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:6px;font-size:12px;">${fams.map(f=>`<label><input type="checkbox" ${b.families.map(String).includes(String(f.id))?'checked':''} onchange="buddyToggleFam('${famEsc(String(f.id))}',this.checked)"> ${famEsc(f.name)}</label>`).join('')||'<span style="color:var(--ink-muted);">No families have portal access yet.</span>'}</div>`:''}
+    ${top.length?`<div style="font-size:12px;margin-top:8px;color:var(--ink-muted);">Top inviters: ${top.map(k=>famEsc(k)+' ('+byFam[k]+')').join(' · ')}</div>`:''}`;
+}
+// Friends who sign up through a family's buddy link become prospects tagged with who invited them.
+async function portalImportBuddies(list,notify){
+  if(!list.length)return;
+  if(!DB.prospects)DB.prospects=[];
+  let added=0;
+  list.forEach(it=>{
+    const p=it.payload||{};const f=famById(it.family_id);
+    (p.kids||[]).forEach((k,i)=>{
+      const src='portal_buddy_'+it.id+'_'+i;
+      if(DB.prospects.some(x=>x.sourceId===src))return;
+      const age=+k.age||0;
+      DB.prospects.unshift({
+        id:Date.now()+added,sourceId:src,source:'Bring-a-Buddy',
+        name:k.name||'',age:age||'',parent:p.parentName||'',email:p.email||it.email||'',phone:p.phone||'',
+        group:age&&age<=6?'Little Dragons':'Karate Kids',status:'new',
+        date:String(it.created_at).slice(0,10),followup:p.date||'',
+        referredBy:f?f.name:(p.inviterFamily||''),referredFamilyId:it.family_id,
+        notes:'🤝 Bring-a-Buddy'+(p.date?' for '+fmtFull(p.date):'')+' — invited by '+((p.inviterKids||[]).join(' & ')||'a current family')+(f?' ('+f.name+' family)':'')+'. Age '+(age||'?')+'.'+(p.note?' Parent note: '+p.note:'')
+      });
+      added++;
+    });
+  });
+  if(added)save();
+  for(const it of list){try{await portalCall('staff-inbox-mark',{id:it.id,status:'accepted'});}catch(e){}}
+  if(added){
+    if(notify)toast('🤝 '+added+' Bring-a-Buddy sign-up'+(added!==1?'s':'')+' added to Prospects.');
+    if($('page-prospects')?.classList.contains('active'))initProspects();
+  }
+}
 function portalShopCfg(){
   const c=portalCfg();
   if(!c.shop||typeof c.shop!=='object'){
@@ -17537,6 +17811,7 @@ async function portalPreview(fid){
         <div class="form-label" style="margin-top:12px;">Order links in the portal <span style="font-weight:400;color:var(--ink-muted);">— shown on a student's card once they've earned stripe #1</span></div>
         ${portalOrderRows()}
         ${hsSettingsHTML()}
+        ${buddySettingsHTML()}
         ${portalContactsHTML()}
       </details>`);
     }catch(e){console.warn(e);}
@@ -17584,6 +17859,7 @@ async function portalCheckInbox(notify){
     await portalImportMessages(items.filter(i=>i.kind==='message'||i.kind==='feedback'),notify);
     await portalImportShopOrders(items.filter(i=>i.kind==='shop'),notify);
     await portalImportShopCancels(items.filter(i=>i.kind==='shop-cancel'),notify);
+    await portalImportBuddies(items.filter(i=>i.kind==='buddy'),notify);
     _portalInbox=items.filter(i=>i.kind==='intent');
     const wasC=_portalContacts.length;_portalContacts=items.filter(i=>i.kind==='contact'||i.kind==='guardian'||i.kind==='reg');
     const n=_portalInbox.length;const was=_portalInboxCount;_portalInboxCount=n;
@@ -18278,5 +18554,80 @@ async function ldSend(){
   }
 })();
 
+</script>
+<script>
+// ══════════════════════════════════════════════════════
+// MOBILE APP SHELL (Dec 2026)
+// On phones the sidebar becomes a slide-out menu, with a top bar showing the
+// current page and bottom tabs for the pages used at class. Desktop is unchanged.
+// Install: open crm.noblesmartialarts.com in Safari → Share → Add to Home Screen.
+// ══════════════════════════════════════════════════════
+(function(){
+  var I={
+    menu:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
+    home:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
+    att:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="17" rx="2"/><path d="M8 2v4M16 2v4M8.5 13.5l2.5 2.5 4.5-5"/></svg>',
+    roster:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c1.8.7 3 2.4 3.5 5.2"/></svg>',
+    fam:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11 12 4l9 7"/><path d="M5 10v10h14V10"/><circle cx="12" cy="13.5" r="2"/><path d="M8.5 20c.4-2 1.8-3 3.5-3s3.1 1 3.5 3"/></svg>',
+    more:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>',
+    moon:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>'
+  };
+  var TABS=[['dashboard','Home',I.home],['attendance','Attendance',I.att],['roster','Students',I.roster],['families','Families',I.fam],['__more','More',I.more]];
+  function phone(){return window.matchMedia('(max-width:768px)').matches;}
+  function pageTitle(p){
+    var n=document.querySelector('.nav-item[data-page="'+p+'"] span');
+    if(n&&n.textContent.trim())return n.textContent.trim();
+    var t=document.querySelector('#page-'+p+' .page-title');
+    return t?t.textContent.trim():'NMA CRM';
+  }
+  function current(){var a=document.querySelector('.page.active');return a?a.id.replace(/^page-/,''):'dashboard';}
+  function setMenu(open){document.body.classList.toggle('m-menu',!!open);}
+  function sync(){
+    var p=current();var t=document.getElementById('m-title');if(t)t.textContent=pageTitle(p);
+    document.querySelectorAll('#m-tabbar button').forEach(function(b){b.classList.toggle('on',b.dataset.p===p||(b.dataset.p==='__more'&&!TABS.some(function(x){return x[0]===p;})));});
+  }
+  function build(){
+    if(document.getElementById('m-topbar'))return;
+    var main=document.querySelector('.main');if(!main)return;
+    var top=document.createElement('div');top.id='m-topbar';
+    top.innerHTML='<button type="button" aria-label="Menu" id="m-menu-btn">'+I.menu+'</button><div id="m-title">Dashboard</div><button type="button" aria-label="Dark mode" id="m-dark-btn">'+I.moon+'</button>';
+    main.insertBefore(top,main.firstChild);
+    var tabs=document.createElement('nav');tabs.id='m-tabbar';tabs.setAttribute('aria-label','Main');
+    tabs.innerHTML=TABS.map(function(t){return '<button type="button" data-p="'+t[0]+'">'+t[2]+'<span>'+t[1]+'</span></button>';}).join('');
+    document.body.appendChild(tabs);
+    var scrim=document.createElement('div');scrim.id='m-scrim';document.body.appendChild(scrim);
+    document.getElementById('m-menu-btn').onclick=function(){setMenu(true);};
+    document.getElementById('m-dark-btn').onclick=function(){if(typeof toggleDarkMode==='function')toggleDarkMode();};
+    scrim.onclick=function(){setMenu(false);};
+    tabs.addEventListener('click',function(e){
+      var b=e.target.closest('button');if(!b)return;
+      if(b.dataset.p==='__more'){setMenu(true);return;}
+      nav(b.dataset.p);window.scrollTo(0,0);
+    });
+    // Close the menu after picking a page from it
+    document.querySelector('.sidebar').addEventListener('click',function(e){if(e.target.closest('.nav-item')&&phone())setMenu(false);});
+    // Swipe left on the open menu to close it
+    var sx=null;document.querySelector('.sidebar').addEventListener('touchstart',function(e){sx=e.touches[0].clientX;},{passive:true});
+    document.querySelector('.sidebar').addEventListener('touchend',function(e){if(sx!=null&&e.changedTouches[0].clientX-sx<-60)setMenu(false);sx=null;},{passive:true});
+    document.addEventListener('keydown',function(e){if(e.key==='Escape')setMenu(false);});
+    sync();
+  }
+  // Keep the top bar title and tabs in step with every page change
+  var _navUx=nav;
+  nav=function(p){var r=_navUx.apply(this,arguments);try{sync();if(phone())setMenu(false);}catch(e){}return r;};
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',build);else build();
+  // Home-screen shortcuts open a page directly (?page=attendance)
+  try{
+    var want=new URLSearchParams(location.search).get('page');
+    if(want&&document.getElementById('page-'+want)){
+      var tries=0,iv=setInterval(function(){
+        var lo=document.getElementById('loading-overlay');
+        if((!lo||lo.style.display==='none'||!lo.offsetParent)&&typeof DB!=='undefined'&&DB&&DB.students){clearInterval(iv);nav(want);}
+        else if(++tries>60)clearInterval(iv);
+      },250);
+    }
+  }catch(e){}
+  if(window.matchMedia('(display-mode: standalone)').matches||navigator.standalone)document.documentElement.classList.add('is-app');
+})();
 </script>
 </html>
