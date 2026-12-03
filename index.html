@@ -440,6 +440,91 @@ tbody tr:hover{background:var(--brand-soft);}
   #user-menu{top:calc(env(safe-area-inset-top) + 58px);}
 }
 </style>
+<style id="ux-kit">
+/* ══════════════════════════════════════════════════════
+   SHARED COMPONENTS (Dec 2026) — tiles, cards, action rows,
+   status pills, "⋯" menus, side panel and empty states.
+   Every tab moves onto these over time.
+   ══════════════════════════════════════════════════════ */
+.ux-hero{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 16px}
+.ux-hero .hi{font-family:var(--font-display);font-size:26px;font-weight:700;letter-spacing:-.01em;line-height:1.15}
+.ux-hero .sub{color:var(--ink-muted);font-size:13px;margin-top:3px}
+.ux-tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:16px}
+.ux-tile{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius,14px);padding:14px 16px;box-shadow:var(--shadow);cursor:pointer;text-align:left;font:inherit;color:inherit;transition:transform .15s,box-shadow .15s}
+.ux-tile:hover{transform:translateY(-1px)}
+.ux-tile .l{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-muted);font-weight:600}
+.ux-tile .v{font-family:var(--font-display);font-size:27px;font-weight:700;margin:4px 0 2px;letter-spacing:-.01em}
+.ux-tile .v small{font-size:15px;color:var(--ink-muted);font-weight:600}
+.ux-tile .s{font-size:12px;color:var(--ink-muted)}
+.ux-tile.ok .v{color:var(--green)}.ux-tile.warn .v{color:var(--amber)}.ux-tile.bad .v{color:var(--red)}
+.ux-grid2{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px;margin-bottom:20px;align-items:start}
+.ux-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius,14px);box-shadow:var(--shadow);padding:14px 16px}
+.ux-card-h{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.ux-card-t{font-family:var(--font-display);font-weight:700;font-size:14px;flex:1}
+.ux-card-t span{font-weight:400;color:var(--ink-muted);font-size:12px}
+.ux-row{display:flex;align-items:center;gap:12px;padding:10px 8px;margin:0 -8px;border-top:1px solid var(--border);border-radius:10px;cursor:pointer;transition:background .1s}
+.ux-row:first-of-type{border-top-color:transparent}
+.ux-row:hover{background:var(--brand-soft)}
+.ux-row .ic{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--paper);flex:0 0 auto;font-size:16px}
+.ux-row .tx{flex:1;min-width:0}
+.ux-row .tt{font-weight:600;font-size:13px}
+.ux-row .ts{font-size:12px;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ux-row .chev{color:var(--ink-faint,#aaa);font-size:18px;line-height:1}
+.ux-time{font-variant-numeric:tabular-nums;font-weight:700;font-size:13px;width:62px;flex:0 0 auto}
+.ux-pill{display:inline-flex;align-items:center;gap:4px;border-radius:999px;padding:3px 9px;font-size:11px;font-weight:700;white-space:nowrap;background:var(--paper);color:var(--ink-muted)}
+.ux-pill.ok{background:rgba(22,163,74,.12);color:var(--green)}
+.ux-pill.warn{background:rgba(217,119,6,.13);color:var(--amber)}
+.ux-pill.bad{background:rgba(220,38,38,.11);color:var(--red)}
+.ux-pill.info{background:var(--brand-soft);color:var(--brand)}
+body.dark-mode .ux-pill.info{color:#a5a3ff}
+.ux-now{box-shadow:inset 3px 0 0 var(--brand);background:var(--brand-soft)}
+.ux-empty{text-align:center;padding:26px 16px;color:var(--ink-muted);font-size:13px}
+.ux-empty .big{font-size:28px;margin-bottom:6px}
+.ux-empty b{display:block;color:var(--ink);font-size:14px;margin-bottom:4px}
+.ux-dots{width:34px;height:34px;border-radius:9px;border:1px solid var(--border);background:var(--surface);cursor:pointer;font-size:16px;line-height:1;color:var(--ink)}
+.ux-menu{position:fixed;z-index:1400;min-width:200px;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:0 12px 40px rgba(10,8,40,.18);padding:6px;animation:ux-pop .12s ease-out}
+.ux-menu button{display:flex;width:100%;gap:10px;align-items:center;text-align:left;border:none;background:none;padding:9px 10px;border-radius:8px;font:500 13px var(--font-body);color:var(--ink);cursor:pointer}
+.ux-menu button:hover{background:var(--brand-soft)}
+.ux-menu button.danger{color:var(--red)}
+@keyframes ux-pop{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.ux-scrim{position:fixed;inset:0;z-index:1300;background:rgba(10,8,30,.35);opacity:0;pointer-events:none;transition:opacity .2s}
+.ux-scrim.on{opacity:1;pointer-events:auto}
+.ux-panel{position:fixed;top:0;right:0;bottom:0;z-index:1350;width:min(440px,100vw);background:var(--surface);border-left:1px solid var(--border);box-shadow:-20px 0 60px rgba(10,8,40,.2);
+  transform:translateX(104%);transition:transform .25s cubic-bezier(.2,.8,.2,1);display:flex;flex-direction:column;padding-top:env(safe-area-inset-top)}
+.ux-panel.on{transform:none}
+.ux-panel-h{display:flex;align-items:center;gap:10px;padding:16px 18px;border-bottom:1px solid var(--border)}
+.ux-panel-h .t{font-family:var(--font-display);font-weight:700;font-size:16px;flex:1}
+.ux-panel-b{overflow:auto;padding:8px 18px 24px;flex:1;padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+/* Attendance additions */
+.att-chips{display:flex;gap:8px;overflow-x:auto;padding:2px 0 12px;scrollbar-width:none}
+.att-chips::-webkit-scrollbar{display:none}
+.att-chip{flex:0 0 auto;border:1px solid var(--border);background:var(--surface);border-radius:12px;padding:8px 12px;font:600 12px var(--font-body);color:var(--ink);cursor:pointer;text-align:left;box-shadow:var(--shadow-sm)}
+.att-chip small{display:block;font-weight:500;color:var(--ink-muted);font-size:11px;margin-top:1px}
+.att-chip.on{background:var(--brand);border-color:var(--brand);color:#fff}
+.att-chip.on small{color:rgba(255,255,255,.8)}
+.att-chip .now{display:inline-block;margin-left:6px;font-size:10px;background:rgba(22,163,74,.9);color:#fff;border-radius:6px;padding:1px 5px;vertical-align:1px}
+.att-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:-4px 0 12px}
+.att-dirty{font-size:12px;font-weight:700;color:var(--amber)}
+.att-card .att-tag{font-size:10.5px;font-weight:700;color:var(--amber);margin-top:2px}
+.att-dates-btn{display:none}
+.att-dirty .btn{margin-left:6px}
+.att-offline{background:rgba(217,119,6,.1);border:1px solid rgba(217,119,6,.35);color:var(--amber);border-radius:10px;padding:8px 12px;font-size:12px;font-weight:600;margin-bottom:12px}
+@media(max-width:768px){
+  .ux-tiles{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .ux-tile{padding:12px 13px}.ux-tile .v{font-size:23px}
+  .ux-grid2{grid-template-columns:1fr}
+  .ux-hero .hi{font-size:22px}
+  .ux-panel{width:100vw;border-left:none;top:auto;height:88vh;border-radius:20px 20px 0 0;transform:translateY(104%)}
+  .ux-panel.on{transform:none}
+  .att-grid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))!important}
+  .att-card{min-height:64px}
+  /* Phone: class-date editing tucks behind a button; the tools row stays in reach while scrolling */
+  #att-schedule-bar{display:none}
+  body.att-show-dates #att-schedule-bar{display:block}
+  .att-dates-btn{display:inline-flex}
+  #att-tools{position:sticky;top:calc(env(safe-area-inset-top) + 56px);z-index:20;background:var(--paper);padding:8px 0;margin:0 0 8px}
+}
+</style>
 </head>
 <body>
 <div id="login-overlay" style="display:none;">
@@ -18767,6 +18852,272 @@ async function ldSend(){
     }
   }catch(e){}
   if(window.matchMedia('(display-mode: standalone)').matches||navigator.standalone)document.documentElement.classList.add('is-app');
+})();
+</script>
+<script>
+// ══════════════════════════════════════════════════════
+// SHARED COMPONENTS (Dec 2026): "⋯" menu, side panel, empty state
+// ══════════════════════════════════════════════════════
+const UX={
+  esc(t){return String(t==null?'':t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');},
+  // UX.menu(buttonEl,[[label,fn,'danger'?],…]) — a small popover anchored to the button
+  menu(btn,items){
+    UX.closeMenu();
+    const m=document.createElement('div');m.className='ux-menu';m.id='ux-menu';
+    items.forEach(([label,fn,kind])=>{const b=document.createElement('button');b.innerHTML=label;if(kind)b.className=kind;b.onclick=e=>{e.stopPropagation();UX.closeMenu();fn();};m.appendChild(b);});
+    document.body.appendChild(m);
+    const r=btn.getBoundingClientRect();const w=m.offsetWidth,h=m.offsetHeight;
+    m.style.left=Math.max(8,Math.min(innerWidth-w-8,r.right-w))+'px';
+    m.style.top=(r.bottom+6+h>innerHeight?Math.max(8,r.top-h-6):r.bottom+6)+'px';
+    setTimeout(()=>document.addEventListener('click',UX.closeMenu,{once:true}),0);
+  },
+  closeMenu(){const m=document.getElementById('ux-menu');if(m)m.remove();},
+  // UX.panel(title, html) — slides in from the right (a bottom sheet on phones)
+  panel(title,html){
+    let s=document.getElementById('ux-scrim'),p=document.getElementById('ux-panel');
+    if(!p){
+      s=document.createElement('div');s.id='ux-scrim';s.className='ux-scrim';s.onclick=UX.closePanel;document.body.appendChild(s);
+      p=document.createElement('aside');p.id='ux-panel';p.className='ux-panel';p.setAttribute('role','dialog');
+      p.innerHTML='<div class="ux-panel-h"><div class="t" id="ux-panel-t"></div><button class="btn small ghost" onclick="UX.closePanel()" aria-label="Close">✕</button></div><div class="ux-panel-b" id="ux-panel-b"></div>';
+      document.body.appendChild(p);
+      document.addEventListener('keydown',e=>{if(e.key==='Escape')UX.closePanel();});
+    }
+    document.getElementById('ux-panel-t').textContent=title;
+    document.getElementById('ux-panel-b').innerHTML=html;
+    requestAnimationFrame(()=>{s.classList.add('on');p.classList.add('on');});
+  },
+  closePanel(){const s=document.getElementById('ux-scrim'),p=document.getElementById('ux-panel');if(s)s.classList.remove('on');if(p)p.classList.remove('on');},
+  empty(icon,title,text,btnLabel,btnJs){return '<div class="ux-empty"><div class="big">'+icon+'</div><b>'+title+'</b>'+(text||'')+(btnLabel?'<div style="margin-top:12px;"><button class="btn primary small" onclick="'+btnJs+'">'+btnLabel+'</button></div>':'')+'</div>';},
+  money(n){return '$'+(Math.round((+n||0)*100)/100).toLocaleString('en-US',{minimumFractionDigits:(+n%1?2:0),maximumFractionDigits:2});}
+};
+
+// ══════════════════════════════════════════════════════
+// DASHBOARD → TODAY VIEW
+// Today's (or the next) class day on a timeline, four number tiles, and one
+// "Needs you" list. The detailed sections stay below it.
+// ══════════════════════════════════════════════════════
+function uxClassDays(){
+  const off=new Set(DB.cancelledDays||[]);
+  return (DB.classDates||[]).map(c=>typeof c==='string'?c:c&&c.date).filter(d=>d&&!off.has(d)).sort();
+}
+function uxMinutes(t){const m=String(t||'').match(/(\d{1,2}):(\d{2})\s*(am|pm)?/i);if(!m)return 0;let h=+m[1];if(m[3]){const pm=/pm/i.test(m[3]);if(pm&&h<12)h+=12;if(!pm&&h===12)h=0;}return h*60+(+m[2]);}
+function uxClock(t){const v=uxMinutes(t);const h=Math.floor(v/60),m=v%60;return ((h+11)%12+1)+':'+String(m).padStart(2,'0')+(h<12?' am':' pm');}
+function uxScheduleFor(date){
+  const all=(DB.classSchedule||[]).slice();
+  const dow=new Date(date+'T12:00:00').getDay();
+  const onDay=all.filter(c=>c.day==null||+c.day===dow);
+  return (onDay.length?onDay:all).sort((a,b)=>uxMinutes(a.time)-uxMinutes(b.time));
+}
+// Which class is happening now (or next) on `date`, by the schedule
+function uxCurrentClass(date){
+  if(date!==localToday())return null;
+  const now=new Date();const mins=now.getHours()*60+now.getMinutes();
+  const sch=uxScheduleFor(date);
+  return sch.find(c=>mins>=uxMinutes(c.time)-20&&mins<uxMinutes(c.time)+(+c.dur||45))||sch.find(c=>uxMinutes(c.time)>mins)||null;
+}
+function uxOutstanding(){
+  let total=0,fams=0;
+  (DB.families||[]).forEach(f=>{try{const o=famOpenItems(f);if(o.total>0){total+=o.total;fams++;}}catch(e){}});
+  return {total,fams};
+}
+function uxNeedsYou(){
+  const active=DB.students.filter(s=>s.status==='Active');
+  const out=[];
+  const pAbs=(DB.pendingAbsences||[]).filter(r=>r.status==='pending');
+  if(pAbs.length)out.push({ic:'📩',t:pAbs.length+' absence request'+(pAbs.length!==1?'s':'')+' to confirm',s:pAbs.slice(0,3).map(r=>r.studentName).join(', '),tone:'warn',go:"document.getElementById('pending-absences-section')?.scrollIntoView({behavior:'smooth'})"});
+  const risk=active.filter(s=>{try{return isAtRisk(s);}catch(e){return false;}});
+  if(risk.length)out.push({ic:'📉',t:risk.length+' student'+(risk.length!==1?'s':'')+' at risk of dropping off',s:risk.slice(0,3).map(s=>s.first+' '+s.last).join(', ')+(risk.length>3?'…':''),tone:'bad',go:'uxRiskPanel()'});
+  const unreg=active.filter(s=>s.registered!=='Yes'&&!s.omitFromReg);
+  if(unreg.length){let dl='';try{const d=portalRegDeadline();dl=' · '+d.month+' closes '+new Date(d.deadline+'T12:00:00').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});}catch(e){}
+    out.push({ic:'📝',t:unreg.length+' not registered this month',s:unreg.slice(0,3).map(s=>s.first).join(', ')+(unreg.length>3?'…':'')+dl,tone:'warn',go:"nav('revenue')"});}
+  let fees=0;(DB.families||[]).forEach(f=>{try{fees+=famOpenItems(f).fees.length;}catch(e){}});
+  if(fees)out.push({ic:'🥋',t:fees+' belt test fee'+(fees!==1?'s':'')+' unpaid',s:'Collected through Venmo or the portal',tone:'warn',go:"nav('testing')"});
+  const gear=(DB.gearOrders||[]).filter(o=>!o.paid&&!o.archived&&(+o.amount||0)>0);
+  if(gear.length)out.push({ic:'🛍',t:gear.length+' unpaid gear order'+(gear.length!==1?'s':''),s:UX.money(gear.reduce((a,o)=>a+(+o.amount||0),0))+' outstanding',tone:'warn',go:"nav('gearorders')"});
+  const mk=(DB.makeupTests||[]).filter(m=>!m.resolved);
+  if(mk.length)out.push({ic:'⏳',t:mk.length+' make-up test'+(mk.length!==1?'s':'')+' open',s:'From the last belt test',tone:'info',go:"nav('testing')"});
+  const leads=(DB.prospects||[]).filter(p=>p.status==='new');
+  if(leads.length){const bud=leads.filter(p=>p.source==='Bring-a-Buddy').length;out.push({ic:'🌱',t:leads.length+' new lead'+(leads.length!==1?'s':'')+' to contact',s:bud?bud+' from Bring-a-Buddy':'Prospects waiting for a first reply',tone:'info',go:"nav('prospects')"});}
+  try{const wk=bdayUpcoming(7);if(wk.length)out.push({ic:'🎂',t:wk.length+' birthday'+(wk.length!==1?'s':'')+' this week',s:wk.slice(0,3).map(x=>x.s.first+(x.away===0?' (today)':'')).join(', '),tone:'ok',go:"document.getElementById('bday-dash')?.scrollIntoView({behavior:'smooth'})"});}catch(e){}
+  const rem=(DB.reminders||[]).filter(r=>!r.done);
+  if(rem.length)out.push({ic:'📌',t:rem.length+' reminder'+(rem.length!==1?'s':''),s:rem.slice(0,2).map(r=>r.text).join(' · '),tone:'',go:"document.getElementById('reminders-list')?.scrollIntoView({behavior:'smooth'})"});
+  return out;
+}
+function uxRiskPanel(){
+  const active=DB.students.filter(s=>s.status==='Active');
+  const risk=active.filter(s=>{try{return isAtRisk(s);}catch(e){return false;}});
+  const html=risk.length?risk.map(s=>{
+    const why=(radarReasons(s)||[]).map(r=>r.text).join(' · ');
+    const mail=s.email?`<a class="btn small" href="https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(s.email)}&su=${encodeURIComponent('Checking in on '+s.first+'!')}" target="_blank" onclick="event.stopPropagation()">✉ Check in</a>`:'';
+    return `<div class="ux-row" onclick="UX.closePanel();openProfile&&openProfile(${s.id})"><div class="ic">${typeof initials==='function'?initials(s):'🥋'}</div><div class="tx"><div class="tt">${UX.esc(s.first+' '+s.last)}</div><div class="ts" style="white-space:normal;">${UX.esc(s.group)} · ${UX.esc(why)}</div></div>${mail}</div>`;
+  }).join(''):UX.empty('🎉','Nobody is at risk right now','Everyone has been coming to class.');
+  UX.panel('At-risk students ('+risk.length+')',html+'<div style="margin-top:14px;"><button class="btn small" onclick="UX.closePanel();openRadarSettings()">⚙ What counts as at-risk</button></div>');
+}
+function uxGoAttendance(date,group){window._attWant={date,group};nav('attendance');}
+function renderTodayView(){
+  const page=document.getElementById('page-dashboard');if(!page)return;
+  let el=document.getElementById('today-view');
+  if(!el){el=document.createElement('div');el.id='today-view';const hdr=page.querySelector('.page-header');hdr.parentNode.insertBefore(el,hdr.nextSibling);}
+  const today=localToday();
+  const days=uxClassDays();
+  const isToday=days.includes(today);
+  const day=isToday?today:days.find(d=>d>today)||'';
+  const active=DB.students.filter(s=>s.status==='Active');
+  const hr=new Date().getHours();
+  const hello=hr<12?'Good morning':hr<17?'Good afternoon':'Good evening';
+  const name=(typeof currentUser!=='undefined'&&currentUser&&currentUser.name?String(currentUser.name).split(' ')[0]:'Sensei');
+  const dayLbl=d=>new Date(d+'T12:00:00').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'});
+  // Timeline
+  let tl='';
+  if(day){
+    const sch=uxScheduleFor(day);const cur=uxCurrentClass(day);const att=(DB.attendance||{})[day]||{};
+    const nowMins=new Date().getHours()*60+new Date().getMinutes();
+    tl=sch.map(c=>{
+      const kids=active.filter(s=>s.group===c.group);
+      const reg=kids.filter(s=>s.registered==='Yes').length;
+      const present=kids.filter(s=>att[s.id]==='present').length;
+      const taken=kids.some(s=>att[s.id]);
+      const end=uxMinutes(c.time)+(+c.dur||45);
+      let pill='';
+      if(taken)pill=`<span class="ux-pill ok">✓ ${present} here</span>`;
+      else if(isToday&&cur===c)pill='<span class="ux-pill info">● Now</span>';
+      else if(isToday&&nowMins>end)pill='<span class="ux-pill warn">Not taken</span>';
+      return `<div class="ux-row${isToday&&cur===c?' ux-now':''}" onclick="uxGoAttendance('${day}',${JSON.stringify(c.group).replace(/"/g,'&quot;')})">
+        <div class="ux-time">${uxClock(c.time)}</div>
+        <div class="tx"><div class="tt">${UX.esc(c.group)}</div><div class="ts">${kids.length} students · ${reg} registered · ${+c.dur||45} min</div></div>${pill}<div class="chev">›</div></div>`;
+    }).join('')||UX.empty('🗓','No class times set','Add your class times to see the day at a glance.','Open Class Timer',"nav('timer')");
+  }
+  const timeline=`<div class="ux-card"><div class="ux-card-h"><div class="ux-card-t">${day?(isToday?'Today\'s classes':'Next class day')+' <span>· '+dayLbl(day)+'</span>':'Classes'}</div>${day?`<button class="btn small" onclick="uxGoAttendance('${day}','')">Take attendance</button>`:''}</div>
+    ${day?tl:UX.empty('🗓','No upcoming class dates','Add the next session\'s dates to see your class days here.','Add class dates',"nav('attendance')")}</div>`;
+  // Tiles
+  const reg=active.filter(s=>s.registered==='Yes').length;
+  const monthKey=today.slice(0,7);
+  const newThisMonth=active.filter(s=>String(s.firstDate||'').slice(0,7)===monthKey).length;
+  let dl=null;try{dl=portalRegDeadline();}catch(e){}
+  const dlDays=dl?Math.round((new Date(dl.deadline+'T12:00:00')-new Date(today+'T12:00:00'))/86400000):null;
+  const owed=uxOutstanding();
+  const leads=(DB.prospects||[]).filter(p=>p.status==='new');
+  const buddies=leads.filter(p=>p.source==='Bring-a-Buddy').length;
+  const tiles=`<div class="ux-tiles">
+    <button class="ux-tile" onclick="nav('roster')"><div class="l">Active students</div><div class="v">${active.length}</div><div class="s">${newThisMonth?'+'+newThisMonth+' new this month':'Across 5 classes'}</div></button>
+    <button class="ux-tile ${reg<active.length&&dlDays!=null&&dlDays<=7&&dlDays>=0?'warn':'ok'}" onclick="nav('revenue')"><div class="l">Registered</div><div class="v">${reg}<small> / ${active.length}</small></div><div class="s">${dl?(dl.month+' closes '+(dlDays===0?'today':dlDays===1?'tomorrow':dlDays>1?'in '+dlDays+' days':new Date(dl.deadline+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}))):'This month'}</div></button>
+    <button class="ux-tile ${owed.total>0?'bad':'ok'}" onclick="nav('families')"><div class="l">Outstanding</div><div class="v">${UX.money(owed.total)}</div><div class="s">${owed.fams?owed.fams+' famil'+(owed.fams!==1?'ies':'y')+' owe':'All paid up'}</div></button>
+    <button class="ux-tile" onclick="nav('prospects')"><div class="l">New leads</div><div class="v">${leads.length}</div><div class="s">${buddies?buddies+' from Bring-a-Buddy':'In Prospects'}</div></button>
+  </div>`;
+  // Needs you
+  const needs=uxNeedsYou();
+  const needsHtml=`<div class="ux-card"><div class="ux-card-h"><div class="ux-card-t">Needs you <span>· ${needs.length?needs.length+' item'+(needs.length!==1?'s':''):'all clear'}</span></div></div>
+    ${needs.length?needs.map(n=>`<div class="ux-row" onclick="${n.go.replace(/"/g,'&quot;')}"><div class="ic">${n.ic}</div><div class="tx"><div class="tt">${UX.esc(n.t)}</div>${n.s?`<div class="ts">${UX.esc(n.s)}</div>`:''}</div><div class="chev">›</div></div>`).join(''):UX.empty('✅','You\'re all caught up','Nothing is waiting on you right now.')}</div>`;
+  el.innerHTML=`<div class="ux-hero"><div><div class="hi">${hello}, ${UX.esc(name)}</div><div class="sub">${dayLbl(today)}${isToday?' · Class day 🥋':day?' · Next class '+new Date(day+'T12:00:00').toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'}):''}</div></div>
+    <button class="ux-dots" title="More" onclick="event.stopPropagation();UX.menu(this,[['⚙ At-risk settings',()=>openRadarSettings()],['🎂 Birthday settings',()=>{document.getElementById('bday-dash')?.scrollIntoView({behavior:'smooth'});bdayToggleSettings();}],['📅 Class dates',()=>nav('attendance')],['📊 Revenue',()=>nav('revenue')]])">⋯</button></div>
+    ${tiles}<div class="ux-grid2">${timeline}${needsHtml}</div>
+    <div class="section-divider"><span>Details</span></div>`;
+  // The tiles and "Needs you" list replace these older blocks
+  ['stats-row','birthday-alert','inactive-alert'].forEach(id=>{const x=document.getElementById(id);if(x)x.style.display='none';});
+  const ttl=page.querySelector('.page-header');if(ttl)ttl.style.display='none';
+}
+(function(){
+  const base=renderDashboard;
+  renderDashboard=function(){const r=base.apply(this,arguments);try{renderTodayView();}catch(e){console.warn('[Today]',e);}return r;};
+})();
+
+// ══════════════════════════════════════════════════════
+// ATTENDANCE: open on today's class, class chips, "All present",
+// parent-reported absences filled in, unsaved-changes guard, offline note
+// ══════════════════════════════════════════════════════
+let _attDirty=false;
+function attSetDirty(v){_attDirty=v;const d=document.getElementById('att-dirty');if(d)d.style.display=v?'':'none';}
+function attPickGroup(g){const sel=document.getElementById('att-group');if(sel){sel.value=g;renderAttendance();}}
+function attRepaint(){
+  Object.keys(attState).forEach(id=>{const c=document.getElementById('att-'+id);if(!c)return;const v=attState[id]||'';c.className='att-card'+(v?' '+v:'');const ck=c.querySelector('.att-check');if(ck)ck.textContent=v==='present'?'✓':v==='absent'?'✗':'–';});
+  const grp=document.getElementById('att-group').value;let st=DB.students.filter(s=>s.status==='Active');if(grp)st=st.filter(s=>s.group===grp);updateAttCount(st);
+}
+function attAllPresent(){
+  const grp=document.getElementById('att-group').value;
+  let students=DB.students.filter(s=>s.status==='Active');if(grp)students=students.filter(s=>s.group===grp);
+  let n=0;students.forEach(s=>{if(!attState[s.id]){attState[s.id]='present';n++;}});
+  if(!n){toast('Everyone here is already marked.');return;}
+  attRepaint();attSetDirty(true);attRenderExtras();toast('✓ Marked '+n+' present. Tap anyone who is missing.');
+}
+function attRenderExtras(){
+  const date=document.getElementById('att-date-select')?.value||'';
+  const grid=document.getElementById('att-grid');if(!grid)return;
+  let chips=document.getElementById('att-chips');
+  if(!chips){
+    chips=document.createElement('div');chips.id='att-chips';chips.className='att-chips';
+    const tools=document.createElement('div');tools.className='att-tools';tools.id='att-tools';
+    tools.innerHTML='<button class="btn small" onclick="attAllPresent()">✓ All present</button><button class="btn small att-dates-btn" onclick="document.body.classList.toggle(\'att-show-dates\')">📅 Class dates</button><span id="att-dirty" class="att-dirty" style="display:none;">● Unsaved <button class="btn small primary" onclick="saveAttendance()">Save</button></span><span id="att-offline" style="display:none;" class="att-offline">📴 Offline: attendance saves on this device and syncs when you\'re back online.</span>';
+    grid.parentNode.insertBefore(chips,grid);grid.parentNode.insertBefore(tools,grid);
+  }
+  const off=document.getElementById('att-offline');if(off)off.style.display=navigator.onLine?'none':'';
+  if(!date){chips.innerHTML='';return;}
+  const sel=document.getElementById('att-group').value;
+  const cur=uxCurrentClass(date);
+  const active=DB.students.filter(s=>s.status==='Active');
+  const att=attState||{};
+  const chip=(g,label,sub,isNow)=>`<button class="att-chip${sel===g?' on':''}" onclick="attPickGroup(${JSON.stringify(g).replace(/"/g,'&quot;')})">${label}${isNow?'<span class="now">NOW</span>':''}<small>${sub}</small></button>`;
+  const allKids=active;
+  chips.innerHTML=chip('','All classes',allKids.filter(s=>att[s.id]==='present').length+' / '+allKids.length+' here',false)+
+    uxScheduleFor(date).map(c=>{const k=active.filter(s=>s.group===c.group);return chip(c.group,UX.esc(c.group),uxClock(c.time)+' · '+k.filter(s=>att[s.id]==='present').length+'/'+k.length,cur===c);}).join('');
+  // Parent-reported absences (still pending) show as absent with a note
+  const pend=(DB.pendingAbsences||[]).filter(r=>r.status==='pending'&&r.date===date);
+  pend.forEach(r=>{const card=document.getElementById('att-'+r.studentId);if(card&&!card.querySelector('.att-tag')){const nm=card.querySelector('.att-name');if(nm)nm.insertAdjacentHTML('afterend','<div class="att-tag">📩 Parent said absent'+(r.reason?': '+UX.esc(r.reason).slice(0,40):'')+'</div>');}});
+}
+(function(){
+  const baseRender=renderAttendance;
+  let lastDate=null;
+  renderAttendance=function(){
+    const date=document.getElementById('att-date-select')?.value||'';
+    // The base render reloads taps from saved data; keep unsaved taps when only the class filter changed
+    const keep=_attDirty&&lastDate===date?Object.assign({},attState):null;
+    const r=baseRender.apply(this,arguments);
+    if(keep)attState=keep;
+    // Absences a parent reported (still pending) pre-fill as absent when nothing is marked yet
+    if(date)(DB.pendingAbsences||[]).filter(x=>x.status==='pending'&&x.date===date&&x.studentId).forEach(x=>{if(!attState[x.studentId])attState[x.studentId]='absent';});
+    attRepaint();
+    lastDate=date;
+    try{attRenderExtras();}catch(e){console.warn('[Attendance]',e);}
+    return r;
+  };
+  // renderAttendance rebuilds the cards from saved data; keep unsaved taps when switching class chips
+  const baseToggle=toggleAtt;
+  toggleAtt=function(){const r=baseToggle.apply(this,arguments);attSetDirty(true);try{attRenderExtras();}catch(e){}return r;};
+  const baseSave=saveAttendance;
+  saveAttendance=function(){const r=baseSave.apply(this,arguments);attSetDirty(false);return r;};
+  const baseDate=onAttDateChange;
+  onAttDateChange=function(){
+    if(_attDirty&&!confirm('You have unsaved attendance for this class. Switch dates and lose those taps?')){return;}
+    attSetDirty(false);return baseDate.apply(this,arguments);
+  };
+  const baseInit=initAttendance;
+  initAttendance=function(){
+    const r=baseInit.apply(this,arguments);
+    const want=window._attWant;window._attWant=null;
+    const sel=document.getElementById('att-date-select');
+    const days=uxClassDays();const today=localToday();
+    let date=want&&want.date||'';
+    if(!date&&days.includes(today))date=today;
+    if(date&&sel&&[...sel.options].some(o=>o.value===date))sel.value=date;
+    const g=document.getElementById('att-group');
+    if(g){
+      if(want&&want.group!=null)g.value=want.group;
+      else if(sel&&sel.value===today){const c=uxCurrentClass(today);if(c)g.value=c.group;}
+    }
+    attSetDirty(false);
+    renderAttendance();
+    return r;
+  };
+  // Don't lose taps by leaving the page
+  const baseNav=nav;
+  nav=function(p){
+    if(_attDirty&&p!=='attendance'&&document.getElementById('page-attendance')?.classList.contains('active')){
+      if(confirm('Save attendance before leaving?')){saveAttendance();}else{attSetDirty(false);}
+    }
+    return baseNav.apply(this,arguments);
+  };
+  window.addEventListener('beforeunload',e=>{if(_attDirty){e.preventDefault();e.returnValue='';}});
+  window.addEventListener('online',()=>{const o=document.getElementById('att-offline');if(o)o.style.display='none';});
+  window.addEventListener('offline',()=>{const o=document.getElementById('att-offline');if(o)o.style.display='';});
 })();
 </script>
 </html>
