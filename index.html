@@ -547,6 +547,7 @@ tbody tr:hover{background:var(--brand-soft);}
   <div id="scoreboard-area"></div>
   <div id="total-biz-revenue-area"></div>
   <div class="stats-row" id="stats-row"></div>
+  <div id="bday-dash"></div>
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px;">
     <div><div class="section-divider" style="display:flex;align-items:center;gap:8px;"><span>At-risk students</span><button class="btn small ghost" style="margin-left:auto;" onclick="openRadarSettings()" title="Choose what counts as at-risk">⚙ Radar settings</button></div>
       <div class="table-wrap"><table><thead><tr><th>Student</th><th>Issue</th><th>Belt</th></tr></thead><tbody id="risk-tbody"></tbody></table></div></div>
@@ -1001,7 +1002,6 @@ tbody tr:hover{background:var(--brand-soft);}
 </div>
 
 <div id="page-revenue" class="page">
-  <div id="rev-chart-area" style="margin-bottom:20px;"></div>
   <div class="page-header" style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:10px;">
     <div><div class="page-title">Revenue</div><div class="page-subtitle">Registration scoreboard · test fees · order income</div></div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -1009,6 +1009,7 @@ tbody tr:hover{background:var(--brand-soft);}
       <button class="btn" onclick="openScoreboardSettings()">⚙ Settings</button>
     </div>
   </div>
+  <div id="rev-chart-area" style="margin-bottom:20px;"></div>
   <div id="rev-scoreboard-area"></div>
   <div class="stats-row" id="rev-stats"></div>
   <div class="section-divider"><span>Monthly registrations</span></div>
@@ -3670,6 +3671,7 @@ function confirmAdvanceMonth(){
 function renderDashboard(){
   $('dash-date').textContent=new Date().toLocaleDateString('en-US',{weekday:'long',year:'numeric',month:'long',day:'numeric'});
   renderScoreboard('scoreboard-area');renderBBTestAlert();renderPLDashboardAlert();renderMakeupTestAlert();renderTotalBizRevenue();
+  try{renderBirthdays();}catch(e){console.warn('[Birthdays]',e);}
   const active=DB.students.filter(s=>s.status==='Active');
   const risk=active.filter(isAtRisk);const stripeReady=active.filter(stripeEligible);
   $('stats-row').innerHTML=`
@@ -6437,6 +6439,7 @@ if(!DB.classSchedule||!Array.isArray(DB.classSchedule)||!DB.classSchedule.length
     DB._migrated_v4_ld_transfer2=true;
   }
   DB.students.forEach(s=>{if(!s.history)s.history=[];});
+  try{dedupeGearSheetSources();}catch(e){console.warn('[Gear] dedupe',e);}
 
   // Seed only if cloud load failed AND no local data
   if(!_cloudLoadedSuccessfully && (!DB.students||DB.students.length===0)){
@@ -9521,14 +9524,120 @@ function printClassList(group){
 })();
 
 // ══════════════════════════════════════════════════════
+// BIRTHDAYS — dashboard card, optional birthday email, optional portal banner
+// Settings: DB.birthdays = {email:'off'|'manual'|'auto', banner:bool, subject, body, sent:{studentId:'YYYY'}}
+// ══════════════════════════════════════════════════════
+function bdayCfg(){
+  if(!DB.birthdays||typeof DB.birthdays!=='object')DB.birthdays={};
+  const b=DB.birthdays;
+  if(!b.email)b.email='off';
+  if(b.banner==null)b.banner=false;
+  if(!b.subject)b.subject='Happy birthday, {first}! 🎂';
+  if(!b.body)b.body='Hi there,\n\nEveryone at Noble\'s Martial Arts wants to wish {first} a very happy {age} birthday! 🥋🎉\n\nWe hope {first} has an amazing day. We\'re proud of how hard {first} works on the mat, and we can\'t wait to celebrate in class.\n\nHappy birthday!\nSensei Brandon\nNoble\'s Martial Arts';
+  if(!b.sent||typeof b.sent!=='object')b.sent={};
+  return b;
+}
+function bdayOrdinal(n){const s=['th','st','nd','rd'],v=n%100;return n+(s[(v-20)%10]||s[v]||s[0]);}
+// Next birthday on or after `from` (YYYY-MM-DD); Feb 29 birthdays fall on Feb 28 in other years.
+function bdayNext(s,from){
+  const m=String(s.dob||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);if(!m)return null;
+  const by=+m[1],bm=+m[2],bd=+m[3];
+  const f=from||localToday();let y=+f.slice(0,4);
+  const mk=yr=>{let d=bd;if(bm===2&&bd===29&&!((yr%4===0&&yr%100!==0)||yr%400===0))d=28;return yr+'-'+String(bm).padStart(2,'0')+'-'+String(d).padStart(2,'0');};
+  let date=mk(y);if(date<f){y++;date=mk(y);}
+  return {date,turns:y-by,md:date.slice(5),year:String(y)};
+}
+function bdayDaysAway(date){return Math.round((new Date(date+'T12:00:00')-new Date(localToday()+'T12:00:00'))/86400000);}
+function bdayUpcoming(days){
+  return DB.students.filter(s=>s.status==='Active'&&s.dob).map(s=>{const n=bdayNext(s);return n?Object.assign({s},n,{away:bdayDaysAway(n.date)}):null;})
+    .filter(x=>x&&x.away<=days).sort((a,b)=>a.away-b.away);
+}
+function bdayEmails(s){
+  const out=new Set();[s.email,s.email2].forEach(e=>{if(e&&/@/.test(e))out.add(String(e).trim().toLowerCase());});
+  const f=(DB.families||[]).find(x=>String(x.id)===String(s.familyId));
+  if(f)(f.contacts||[]).forEach(c=>{if(c.email&&(!c.students||!c.students.length||c.students.map(String).includes(String(s.id))))out.add(String(c.email).trim().toLowerCase());});
+  return [...out];
+}
+function bdayFill(t,x){return String(t).replace(/\{first\}/g,x.s.first).replace(/\{age\}/g,bdayOrdinal(x.turns)).replace(/\{turns\}/g,x.turns);}
+async function bdaySend(id,silent){
+  const b=bdayCfg();const s=DB.students.find(x=>x.id===id);if(!s)return false;
+  // Today's birthday or one coming up in the next week — never one that already passed
+  const x=Object.assign({s},bdayNext(s,localDateOffset(-3)));
+  if(!x.date){if(!silent)toast('No birthday on file for '+s.first+'.');return false;}
+  if(b.sent[id]===x.year){if(!silent)toast(s.first+'\'s birthday email already went out this year.');return false;}
+  const to=bdayEmails(s);
+  if(!to.length){if(!silent)toast('No email on file for '+s.first+'\'s family.');return false;}
+  if(!gmailToken){if(!silent)toast('Connect Gmail first (Emails page) to send birthday emails.');return false;}
+  const ok=await sendGmailMessage(to.join(', '),bdayFill(b.subject,x),bdayFill(b.body,x));
+  if(ok){b.sent[id]=x.year;if(typeof addHistory==='function')addHistory(s,'email','🎂 Birthday email sent');save();if(!silent)toast('🎂 Birthday email sent to '+s.first+'\'s family.');renderBirthdays();}
+  else if(!silent)toast('Couldn\'t send — check the Gmail connection.');
+  return ok;
+}
+// Auto mode: when the CRM opens, send to anyone whose birthday is today or was in the last 2 days.
+let _bdayAutoRan=false;
+async function bdayAutoSend(){
+  const b=bdayCfg();if(b.email!=='auto'||_bdayAutoRan||!gmailToken)return;
+  _bdayAutoRan=true;
+  const due=DB.students.filter(s=>s.status==='Active'&&s.dob).map(s=>Object.assign({s},bdayNext(s,localDateOffset(-2)))).filter(x=>x.date&&x.date<=localToday()&&b.sent[x.s.id]!==x.year);
+  let n=0;for(const x of due){if(await bdaySend(x.s.id,true))n++;}
+  if(n)toast('🎂 Sent '+n+' birthday email'+(n!==1?'s':'')+'.');
+}
+// Portal banner: month-day and age only (no birth year), sent only while the banner is on.
+function bdayPortalFor(s){
+  const b=bdayCfg();if(!b.banner||!s.dob)return null;
+  const n=bdayNext(s,localDateOffset(-7));if(!n)return null;
+  return {md:n.md,date:n.date,turns:n.turns};
+}
+function bdaySet(k,v){if(k==='email'&&v==='auto'&&!confirm('Turn on automatic birthday emails? They will send by themselves on each student\'s birthday whenever the CRM is open.')){renderBirthdays();return;}bdayCfg()[k]=v;save();if(k==='banner'&&typeof portalPublish==='function')portalPublish(true).catch(()=>{});renderBirthdays();}
+function bdayToggleSettings(){const el=$('bday-settings');if(el)el.style.display=el.style.display==='none'?'':'none';}
+function renderBirthdays(){
+  const el=$('bday-dash');if(!el)return;
+  const b=bdayCfg();
+  const up=bdayUpcoming(30);
+  const active=DB.students.filter(s=>s.status==='Active');
+  const missing=active.filter(s=>!s.dob).length;
+  const when=x=>x.away===0?'<b style="color:var(--green);">Today 🎉</b>':x.away===1?'Tomorrow':new Date(x.date+'T12:00:00').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
+  const rows=up.slice(0,8).map(x=>{
+    const sent=b.sent[x.s.id]===x.year;
+    const canSend=b.email!=='off'&&x.away<=7;
+    return `<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--border);">
+      <div style="width:38px;height:38px;border-radius:12px;background:${x.away===0?'rgba(22,163,74,.12)':'var(--brand-soft,rgba(47,43,217,.08))'};display:grid;place-items:center;font-size:18px;flex:0 0 auto;">🎂</div>
+      <div style="flex:1;min-width:0;"><div style="font-weight:600;font-size:13px;">${x.s.first} ${x.s.last} <span style="color:var(--ink-muted);font-weight:400;">· turns ${x.turns}</span></div>
+      <div style="font-size:12px;color:var(--ink-muted);">${when(x)} · ${x.s.group}</div></div>
+      ${sent?'<span class="badge badge-green">Email sent ✓</span>':canSend?`<button class="btn small" onclick="bdaySend(${x.s.id})">✉ Send birthday email</button>`:''}
+    </div>`;}).join('');
+  const modeLbl={off:'Off',manual:'One tap — I press Send',auto:'Automatic — sends on the birthday'};
+  el.innerHTML=`<div class="card" style="background:var(--surface);border:1px solid var(--border);border-radius:var(--radius,14px);padding:14px 16px;margin-bottom:20px;box-shadow:var(--shadow);">
+    <div style="display:flex;align-items:center;gap:8px;">
+      <div style="font-family:var(--font-display);font-weight:700;font-size:14px;flex:1;">🎂 Birthdays <span style="font-weight:400;color:var(--ink-muted);font-size:12px;">· next 30 days</span></div>
+      <button class="btn small ghost" onclick="bdayToggleSettings()">⚙ Settings</button>
+    </div>
+    <div id="bday-settings" style="display:none;margin-top:10px;padding:12px;border-radius:10px;background:var(--paper);font-size:12px;">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
+        <label>Birthday email<br><select class="form-input" onchange="bdaySet('email',this.value)">${['off','manual','auto'].map(m=>`<option value="${m}" ${b.email===m?'selected':''}>${modeLbl[m]}</option>`).join('')}</select></label>
+        <label style="display:flex;gap:8px;align-items:flex-start;padding-top:18px;"><input type="checkbox" ${b.banner?'checked':''} onchange="bdaySet('banner',this.checked)"> <span><b>Family Portal banner</b><br><span style="color:var(--ink-muted);">Shows "Happy birthday week" to the family during the week of the birthday.</span></span></label>
+      </div>
+      <label style="display:block;margin-top:10px;">Subject<input class="form-input" value="${famEsc(b.subject)}" onchange="bdaySet('subject',this.value)"></label>
+      <label style="display:block;margin-top:8px;">Message <span style="color:var(--ink-muted);">— {first} = first name, {age} = "9th"</span><textarea class="form-input" rows="6" onchange="bdaySet('body',this.value)">${famEsc(b.body)}</textarea></label>
+      ${b.email==='auto'?'<div style="margin-top:6px;color:var(--ink-muted);">Automatic emails go out when the CRM is open on the birthday (or within 2 days after, if it wasn\'t), while Gmail is connected.</div>':''}
+    </div>
+    ${rows||'<div style="font-size:13px;color:var(--ink-muted);padding:8px 0;">No birthdays in the next 30 days.</div>'}
+    ${up.length>8?`<div style="font-size:12px;color:var(--ink-muted);padding-top:6px;">+${up.length-8} more this month</div>`:''}
+    ${missing?`<div style="font-size:12px;color:var(--ink-muted);padding-top:8px;border-top:1px solid var(--border);margin-top:4px;">${missing} active student${missing!==1?'s have':' has'} no birthday on file. A roster import that includes Date of Birth fills them in.</div>`:''}
+  </div>`;
+  if(b.email==='auto')bdayAutoSend();
+}
+// ══════════════════════════════════════════════════════
 // REVENUE CHART
 // ══════════════════════════════════════════════════════
 function renderRevenueChart(){
   const el=$('rev-chart-area');if(!el)return;
-  const history=[...DB.monthHistory||[]].slice(-12).reverse();
+  // One snapshot per month (the latest one saved wins), oldest on the left
+  const byMonth={};(DB.monthHistory||[]).forEach(m=>{if(m&&m.month)byMonth[m.month]=m;});
+  const history=Object.values(byMonth).sort((a,b)=>String(a.date).localeCompare(String(b.date))).slice(-12);
   if(history.length<2){el.innerHTML='<div style="text-align:center;padding:28px;color:var(--ink-muted);font-size:13px;">Add a few months of history to see trends.</div>';return;}
   const maxRev=Math.max(...history.map(m=>{
-    const paid=m.students.filter(s=>s.registered&&!s.paidVenmo&&!s.omit).length;
+    const paid=(m.students||[]).filter(s=>s.registered==='Yes'&&!s.paidVenmo&&!s.omit).length;
     return paid*(m.fee||31.50);
   }),1);
   const barW=Math.min(48,Math.floor(560/history.length)-8);
@@ -9536,7 +9645,7 @@ function renderRevenueChart(){
     <div style="font-family:var(--font-display);font-size:13px;font-weight:700;margin-bottom:14px;color:var(--ink);">Monthly Revenue (last ${history.length} months)</div>
     <div style="display:flex;align-items:flex-end;gap:6px;height:140px;border-bottom:1px solid var(--border);padding-bottom:4px;">
       ${history.map(m=>{
-        const paid=m.students.filter(s=>s.registered&&!s.paidVenmo&&!s.omit).length;
+        const paid=(m.students||[]).filter(s=>s.registered==='Yes'&&!s.paidVenmo&&!s.omit).length;
         const rev=paid*(m.fee||31.50);
         const h=Math.round((rev/maxRev)*120);
         return `<div style="display:flex;flex-direction:column;align-items:center;gap:3px;flex:1;min-width:0;">
@@ -13841,11 +13950,40 @@ function addGearSheetSource(){
   if(!name||!url){toast('Enter a label and the published CSV link.');return;}
   if(!/output=csv/.test(url)){toast('⚠ That link doesn\'t look like a published CSV link — check the File → Share → Publish to web steps.');}
   if(!DB.gearSheetSources)DB.gearSheetSources=[];
+  if(DB.gearSheetSources.some(s=>s.url===url)){toast('That sheet is already connected — each sheet only needs to be added once.');return;}
   DB.gearSheetSources.push({id:'gs_'+Date.now(),name,url,catalogKey});
   save();
   $('gear-sheet-name').value='';$('gear-sheet-url').value='';$('gear-sheet-catalog').value='';
   renderGearSheetSourceList();
   toast('Sheet source added.');
+}
+// The Kama and Flash Chux sheets were each connected twice (an older link without a
+// catalog item, and a newer one with it), so every row was imported twice. Keep the newer
+// link, carry the paid / archived status over from the older copy, then drop the older copy.
+function dedupeGearSheetSources(){
+  const srcs=DB.gearSheetSources||[];if(srcs.length<2)return;
+  const byUrl={};srcs.forEach(s=>{(byUrl[s.url]=byUrl[s.url]||[]).push(s);});
+  let removedSrc=0,merged=0;
+  Object.values(byUrl).forEach(list=>{
+    if(list.length<2)return;
+    const keep=list.slice().sort((a,b)=>(b.catalogKey?1:0)-(a.catalogKey?1:0)||String(b.id).localeCompare(String(a.id)))[0];
+    list.filter(s=>s!==keep).forEach(old=>{
+      const orders=DB.gearOrders||[];
+      const twins={};orders.forEach(o=>{if(o.sourceId&&o.sourceId.startsWith(keep.id+'_r'))twins[o.sourceId.slice(keep.id.length)]=o;});
+      DB.gearOrders=orders.filter(o=>{
+        if(!o.sourceId||!o.sourceId.startsWith(old.id+'_r'))return true;
+        const t=twins[o.sourceId.slice(old.id.length)];
+        if(!t)return true; // no twin yet: keep it so nothing is lost
+        if(o.paid&&!t.paid){t.paid=true;['datePaid','paymentMethod','paidVia'].forEach(k=>{if(o[k]&&!t[k])t[k]=o[k];});}
+        if(o.archived&&!t.archived)t.archived=o.archived;
+        if(o.notes&&o.notes!==t.notes)t.notes=[t.notes,o.notes].filter(Boolean).join(' · ');
+        if(o.status&&!t.status)t.status=o.status;
+        merged++;return false;
+      });
+      DB.gearSheetSources=DB.gearSheetSources.filter(s=>s!==old);removedSrc++;
+    });
+  });
+  if(removedSrc){console.log('[Gear] removed '+removedSrc+' duplicate sheet link(s), merged '+merged+' duplicate order(s)');setTimeout(()=>{try{save();}catch(e){}},1500);}
 }
 function removeGearSheetSource(id){
   DB.gearSheetSources=(DB.gearSheetSources||[]).filter(s=>s.id!==id);
@@ -17183,6 +17321,7 @@ function portalViewFor(f){
       id:s.id,first:s.first,last:s.last,group:s.group,belt:s.belt,beltColor:BELT_COLORS[s.belt]||'#888',
       stripes:stripeCount(s),maxStripes:maxStripes(s),nextBelt:promo?promo.belt:null,nextGroup:promo&&promo.group!==s.group?promo.group:null,
       ready,
+      birthday:bdayPortalFor(s),
       nextTest:ev?{name:ev.name||ev.type,date:ev.date,type:ev.type,testingFor:testsFor}:null,
       bb:portalBB(s),
       curriculum:cyc?{label:cyc.label,program:String(cur.program||key).replace(/&amp;/g,'&'),items:[['Self-defense',cyc.selfDefense],['Form',cyc.form],['Kicks',cyc.kicks],['Fight set',cyc.fights],['Weapon',cyc.weapon]].filter(x=>x[1]),videos:(typeof YT_PLAYLISTS!=='undefined'&&YT_PLAYLISTS[key+':'+cyc.num])||siteVideoUrl(key)||''}:null,
