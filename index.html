@@ -19540,4 +19540,169 @@ function renderOrders(){
   uxNeedsYou=function(){return b().map(n=>{if(n.go==="nav('gearorders')")n.go="nav('orders')";return n;});};
 })();
 </script>
+<script>
+// ══════════════════════════════════════════════════════
+// FAMILIES (Dec 2026): "Invite to portal" in bulk, a family quick-view panel
+// with one timeline, and a duplicate-family check with merge.
+// The full family editor is unchanged (panel → Edit family).
+// ══════════════════════════════════════════════════════
+function famInviteTargets(){
+  const notInvited=[],noAccess=[];
+  (DB.families||[]).forEach(f=>{
+    // Inactive families (no active students) are never invite targets
+    if(!famMembers(f).some(s=>s.status==='Active'))return;
+    const contacts=(f.contacts||[]).filter(c=>c.email);
+    // Only once the portal's own sign-in records are loaded: before that, families invited
+    // or signed in through the portal (with no invite date saved in the CRM) look "never invited"
+    if(_famPortalStat)contacts.forEach(c=>{if(c.portal&&famContactPortal(f,c).key==='access')notInvited.push({f,c});});
+    if(!(f.contacts||[]).some(c=>c.portal)&&contacts.length)noAccess.push({f,c:contacts[0],others:contacts.slice(1)});
+  });
+  return {notInvited,noAccess};
+}
+function famInvitePanel(){
+  const t=famInviteTargets();
+  const row=(x,checked,grp)=>`<label class="ux-row" style="cursor:pointer;"><input type="checkbox" class="fi-chk" data-f="${famEsc(x.f.id)}" data-c="${famEsc(x.c.id)}" data-grp="${grp}" ${checked?'checked':''} onchange="famInviteCount()" style="accent-color:var(--brand);width:18px;height:18px;">
+    <div class="tx"><div class="tt">${famEsc(x.f.name)} family</div><div class="ts">${famEsc(x.c.name||'Guardian')} · ${famEsc(x.c.email)} · ${famMembers(x.f).filter(s=>s.status==='Active').map(s=>famEsc(s.first)).join(', ')}</div></div></label>`;
+  const html=`<p style="font-size:12.5px;color:var(--ink-muted);margin:6px 0 12px;">Each guardian you tick gets the usual welcome email with a one-time sign-in link (it expires in 3 days). Emails go out one at a time from your Gmail.</p>
+    ${t.notInvited.length?`<div class="ux-card-t" style="margin:8px 0 2px;">Access on, never invited <span>· ${t.notInvited.length}</span></div>${t.notInvited.map(x=>row(x,true,'a')).join('')}`:''}
+    ${t.noAccess.length?`<div style="display:flex;align-items:center;margin:16px 0 2px;"><div class="ux-card-t">No portal access yet <span>· ${t.noAccess.length} families</span></div><a href="#" onclick="document.querySelectorAll('.fi-chk[data-grp=b]').forEach(x=>x.checked=true);famInviteCount();return false;" style="font-size:12px;">Select all</a></div>
+      <div style="font-size:11.5px;color:var(--ink-muted);margin-bottom:4px;">Ticking one turns on portal access for that guardian (all their kids), then invites them.</div>${t.noAccess.map(x=>row(x,false,'b')).join('')}`:''}
+    ${!t.notInvited.length&&!t.noAccess.length?UX.empty('🎉','Everyone has been invited','Every active family with an email has a portal invite.'):''}
+    <div id="fi-progress" style="font-size:12.5px;margin-top:12px;"></div>
+    ${t.notInvited.length||t.noAccess.length?`<div style="position:sticky;bottom:0;background:var(--surface);padding:12px 0 4px;margin-top:8px;border-top:1px solid var(--border);"><button class="btn primary" id="fi-send" onclick="famInviteSend()" style="width:100%;">Send invites</button></div>`:''}`;
+  UX.panel('Invite families to the portal',html);famInviteCount();
+}
+function famInviteCount(){const n=document.querySelectorAll('.fi-chk:checked').length;const b=document.getElementById('fi-send');if(b){b.textContent=n?'Send '+n+' invite'+(n!==1?'s':''):'Tick a family to invite';b.disabled=!n;}}
+let _famBulk=false;
+async function famInviteSend(){
+  const picks=[...document.querySelectorAll('.fi-chk:checked')].map(x=>({fid:x.dataset.f,cid:x.dataset.c}));
+  if(!picks.length)return;
+  if(!gmailToken&&typeof gmailRefresh==='function')await gmailRefresh(true);
+  if(!gmailToken){alert('Connect Gmail first (Emails page) so the invites can be emailed.');return;}
+  if(!confirm('Email '+picks.length+' portal invite'+(picks.length!==1?'s':'')+' now?'))return;
+  const prog=document.getElementById('fi-progress'),btn=document.getElementById('fi-send');if(btn)btn.disabled=true;
+  // Turn on access where needed, then publish the portal once for the whole batch
+  picks.forEach(p=>{const f=famById(p.fid);const c=f&&(f.contacts||[]).find(x=>x.id===p.cid);if(c&&!c.portal){c.portal=true;famSyncFamily(f);}});
+  save();
+  prog.textContent='Updating the portal…';
+  if(!(await portalPublish(true))){prog.textContent='Couldn\'t update the portal. Check you\'re signed in, then try again.';if(btn)btn.disabled=false;return;}
+  let ok=0,fail=[];_famBulk=true;
+  const origAlert=window.alert;window.alert=m=>{fail.push(m);};
+  try{
+    for(let i=0;i<picks.length;i++){
+      const f=famById(picks[i].fid);prog.textContent='Sending '+(i+1)+' of '+picks.length+' — '+(f?f.name:'')+'…';
+      const before=((f&&(f.contacts||[]).find(x=>x.id===picks[i].cid))||{}).invitedAt;
+      await portalInvite(picks[i].fid,picks[i].cid,'email');
+      const after=((f&&(f.contacts||[]).find(x=>x.id===picks[i].cid))||{}).invitedAt;
+      if(after&&after!==before)ok++;
+    }
+  }finally{_famBulk=false;window.alert=origAlert;}
+  _famPortalStatAt=0;save();
+  prog.innerHTML='<b style="color:var(--green);">✓ Sent '+ok+' invite'+(ok!==1?'s':'')+'.</b>'+(fail.length?'<div style="color:var(--red);margin-top:4px;">'+fail.length+' didn\'t send: '+famEsc(fail[0])+'</div>':'');
+  if(btn)btn.textContent='Done';
+  renderFamilies();
+}
+(function(){
+  // Skip the per-invite portal publish while sending a batch (it was published once up front)
+  const base=portalInviteLink;
+  portalInviteLink=async function(fid,cid){if(_famBulk)return portalCall('staff-link',{familyId:fid,contactId:cid});return base.apply(this,arguments);};
+})();
+
+// ── Duplicate families: same name, or a guardian email that appears in two families ──
+function famDuplicates(){
+  const fams=(DB.families||[]).filter(f=>famMembers(f).length);
+  const pairs=[],seen=new Set();
+  const norm=s=>String(s||'').toLowerCase().replace(/[^a-z]/g,'');
+  for(let i=0;i<fams.length;i++)for(let j=i+1;j<fams.length;j++){
+    const a=fams[i],b=fams[j];
+    const ea=new Set((a.contacts||[]).map(c=>famNormEmail(c.email)).filter(Boolean));
+    const shared=(b.contacts||[]).map(c=>famNormEmail(c.email)).filter(e=>e&&ea.has(e));
+    const sameName=norm(a.name)&&norm(a.name)===norm(b.name);
+    if(shared.length||sameName){const k=a.id+'|'+b.id;if(!seen.has(k)&&!(DB.famNotDup||[]).includes(k)){seen.add(k);pairs.push({a,b,why:shared.length?'Same guardian email ('+shared[0]+')':'Same family name'});}}
+  }
+  return pairs;
+}
+function famDupPanel(){
+  const pairs=famDuplicates();
+  const card=(f)=>`<div style="flex:1;min-width:0;"><b>${famEsc(f.name)}</b><div style="font-size:11.5px;color:var(--ink-muted);">${famMembers(f).map(s=>famEsc(s.first+' '+s.last)).join(', ')}</div><div style="font-size:11.5px;color:var(--ink-muted);">${(f.contacts||[]).map(c=>famEsc(c.email||c.name||'')).join(', ')}</div></div>`;
+  const html=pairs.length?pairs.map((p,i)=>`<div class="ux-card" style="margin-bottom:12px;"><div style="font-size:11.5px;color:var(--amber);font-weight:700;margin-bottom:8px;">${famEsc(p.why)}</div>
+    <div style="display:flex;gap:12px;">${card(p.a)}<div style="align-self:center;">⇄</div>${card(p.b)}</div>
+    <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;"><button class="btn small primary" onclick="famMerge('${famEsc(p.b.id)}','${famEsc(p.a.id)}')">Keep the left one (${famEsc(famMembers(p.a).map(s=>s.first).join(', '))})</button><button class="btn small" onclick="famMerge('${famEsc(p.a.id)}','${famEsc(p.b.id)}')">Keep the right one (${famEsc(famMembers(p.b).map(s=>s.first).join(', '))})</button><button class="btn small ghost" onclick="famNotDup('${famEsc(p.a.id)}','${famEsc(p.b.id)}')">Not the same family</button></div></div>`).join('')
+    :UX.empty('✅','No duplicate families found','');
+  UX.panel('Possible duplicate families',html);
+}
+function famNotDup(a,b){if(!DB.famNotDup)DB.famNotDup=[];DB.famNotDup.push(a+'|'+b);save();famDupPanel();renderFamilies();}
+function famMerge(fromId,intoId){
+  const from=famById(fromId),into=famById(intoId);if(!from||!into)return;
+  if(!confirm('Move every student and guardian from the '+from.name+' family into the '+into.name+' family, then remove the empty '+from.name+' record?'))return;
+  pushUndo&&pushUndo('Merge families');
+  famMembers(from).forEach(s=>{s.familyId=into.id;delete s._famSync;});
+  const have=new Set((into.contacts||[]).map(c=>famNormEmail(c.email)).filter(Boolean));
+  (from.contacts||[]).forEach(c=>{
+    const e=famNormEmail(c.email);
+    if(e&&have.has(e)){const t=into.contacts.find(x=>famNormEmail(x.email)===e);if(t){if(c.portal)t.portal=true;if(c.invitedAt&&!t.invitedAt)t.invitedAt=c.invitedAt;t.students=null;}}
+    else into.contacts.push(Object.assign({},c,{students:null}));
+  });
+  if(from.notes)into.notes=[into.notes,from.notes].filter(Boolean).join('\n');
+  DB.families=DB.families.filter(f=>f!==from);
+  famSyncFamily(into);save();
+  toast('Merged into the '+into.name+' family.');
+  famDupPanel();renderFamilies();
+}
+
+// ── Family quick view: kids, guardians and portal status, balance, one timeline ──
+async function famPanel(fid){
+  const f=famById(fid);if(!f)return;
+  const kids=famMembers(f).slice().sort((a,b)=>(a.status==='Active'?0:1)-(b.status==='Active'?0:1));
+  const open=famOpenItems(f);
+  const ids=new Set(kids.map(s=>s.id));
+  const names=new Set(kids.map(s=>(s.first+' '+s.last).toLowerCase()));
+  const ev=[];
+  kids.forEach(s=>(s.history||[]).forEach(h=>{if(h.type!=='class'&&h.date)ev.push({d:h.date,ic:h.type==='promo'?'🥋':h.type==='stripe'?'⭐':h.type==='email'?'✉️':h.type==='status'?'🔁':'📝',t:s.first+': '+(h.note||h.type)});}));
+  (DB.gearOrders||[]).filter(o=>ids.has(o.studentId)).forEach(o=>ev.push({d:o.date,ic:'🛍',t:(ordShortTitle?ordShortTitle(o.orderType).title:o.orderType)+' — '+fmt$(o.amount)+(o.paid?' · paid':' · unpaid')}));
+  (DB.apparelOrders||[]).filter(o=>String(o.students||'').toLowerCase().split(',').some(n=>names.has(n.trim()))).forEach(o=>ev.push({d:o.date,ic:'👕',t:'Apparel — '+fmt$(o.total)+(o.paid?' · paid':' · unpaid')}));
+  (DB.paymentsLog||[]).filter(p=>(p.applied||[]).some(a=>kids.some(s=>String(a).toLowerCase().includes(s.first.toLowerCase()+' '+s.last.toLowerCase())))).forEach(p=>ev.push({d:p.date,ic:'💸',t:'Payment '+fmt$(p.amount)+' via '+(p.method||'')+(p.payer?' from '+p.payer:'')}));
+  (DB.pendingAbsences||[]).filter(r=>ids.has(r.studentId)).forEach(r=>ev.push({d:String(r.submittedAt||r.date).slice(0,10),ic:'📩',t:'Absence reported for '+r.date+(r.reason?' — '+r.reason:'')}));
+  const portalNow=(f.contacts||[]).some(c=>c.portal);
+  const contactRow=c=>{const st=famContactPortal(f,c);return `<div class="ux-row" style="cursor:default;"><div class="ic">👤</div><div class="tx"><div class="tt">${famEsc(c.name||'Guardian')}</div><div class="ts" style="white-space:normal;">${c.email?`<a href="mailto:${famEsc(c.email)}">${famEsc(c.email)}</a>`:''}${c.phone?' · <a href="tel:'+famEsc(String(c.phone).replace(/[^\d+]/g,''))+'">'+famEsc(c.phone)+'</a>':''}</div><div style="margin-top:4px;">${famPortalChip(st)}</div></div>${c.portal&&c.email&&st.key!=='active'?`<button class="btn small" onclick="portalInvite('${famEsc(f.id)}','${famEsc(c.id)}','email').then(()=>famPanel('${famEsc(f.id)}'))">${st.key==='invited'?'Re-send':'Invite'}</button>`:''}</div>`;};
+  const draw=(portalEv)=>{
+    const all=ev.concat(portalEv||[]).filter(e=>e.d).sort((a,b)=>String(b.d).localeCompare(String(a.d))).slice(0,40);
+    const html=`<div style="display:flex;align-items:center;gap:10px;margin:8px 0 12px;"><div style="flex:1;"><div style="font-family:var(--font-display);font-size:20px;font-weight:700;">${famEsc(f.name)} family</div>
+      <div style="font-size:12.5px;color:var(--ink-muted);">${kids.length} student${kids.length!==1?'s':''} · ${portalNow?'Portal on':'No portal access'}</div></div>
+      <button class="btn small primary" onclick="UX.closePanel();famOpenId='${famEsc(f.id)}';renderFamilies()">Edit family</button></div>
+      ${kids.map(s=>`<div class="ux-row" onclick="UX.closePanel();nav('roster');setTimeout(()=>rosterPanel(${s.id}),150)"><div class="rr-av" style="${beltStyle(s.belt)}">${famEsc(initials(s))}</div><div class="tx"><div class="tt">${famEsc(s.first+' '+s.last)}${s.status!=='Active'?' <span class="ux-pill">Inactive</span>':''}</div><div class="ts">${famEsc(s.group)} · ${famEsc(s.belt)}</div></div><div class="chev">›</div></div>`).join('')}
+      <div class="ux-card-t" style="margin:16px 0 4px;">Guardians</div>${(f.contacts||[]).map(contactRow).join('')||'<div style="font-size:12px;color:var(--ink-muted);">No guardians yet.</div>'}
+      <div class="ux-card-t" style="margin:16px 0 6px;">Balance ${open.total>0?`<span style="color:var(--red);font-weight:700;">· ${fmt$(open.total)} owed</span>`:'<span>· all paid up</span>'}</div>
+      ${open.gear.map(o=>`<div style="display:flex;padding:6px 0;border-top:1px solid var(--border);font-size:12.5px;"><div style="flex:1;">🛍 ${famEsc(ordShortTitle?ordShortTitle(o.orderType).title:o.orderType)} — ${famEsc(o.studentName||'')}</div><b>${fmt$(o.amount)}</b></div>`).join('')}
+      ${open.apparel.map(o=>`<div style="display:flex;padding:6px 0;border-top:1px solid var(--border);font-size:12.5px;"><div style="flex:1;">👕 Apparel</div><b>${fmt$(o.total)}</b></div>`).join('')}
+      ${open.fees.map(x=>`<div style="display:flex;padding:6px 0;border-top:1px solid var(--border);font-size:12.5px;"><div style="flex:1;">🥋 ${famEsc((x.ev.name||'Belt test')+' fee — '+x.s.first)}</div><b>${fmt$(x.ev.fee)}</b></div>`).join('')}
+      <div class="ux-card-t" style="margin:16px 0 4px;">Timeline</div>
+      ${all.length?all.map(e=>`<div style="display:flex;gap:10px;padding:7px 0;border-top:1px solid var(--border);font-size:12.5px;"><div style="width:22px;">${e.ic}</div><div style="flex:1;">${famEsc(e.t)}</div><div style="color:var(--ink-muted);white-space:nowrap;">${new Date(String(e.d).slice(0,10)+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:String(e.d).slice(0,4)!==localToday().slice(0,4)?'numeric':undefined})}</div></div>`).join(''):'<div style="font-size:12px;color:var(--ink-muted);">Nothing yet.</div>'}
+      ${portalEv?'':'<div id="fp-loading" style="font-size:11.5px;color:var(--ink-muted);margin-top:8px;">Loading portal activity…</div>'}`;
+    UX.panel('Family',html);
+  };
+  draw(null);
+  if(!portalNow||typeof portalCall!=='function'){const l=document.getElementById('fp-loading');if(l)l.remove();return;}
+  try{
+    const j=await portalCall('staff-activity',{familyId:fid});
+    const label={signed_in_link:'Signed in from the invite link',signed_in_code:'Signed in with an email code',new_device:'Signed in on a new device',absence_reported:'Reported an absence',contact_update_requested:'Sent a contact update',guardian_requested:'Asked to add a guardian',intent_submitted:'Returned an Intent to Promote letter',shop_order:'Placed a Holiday Shop order',shop_cancel:'Cancelled a shop order',message_sent:'Sent you a message',feedback_sent:'Shared feedback',invite_link:'Was sent an invite link',notified_intent:'Was emailed that a letter is ready',buddy_submitted:'A friend signed up through their buddy link'};
+    const pe=(j.log||[]).filter(l=>label[l.event]).map(l=>({d:String(l.at).slice(0,10),ic:'📱',t:'Portal: '+label[l.event]+(l.email?' ('+l.email+')':'')}));
+    if(document.getElementById('ux-panel')?.classList.contains('on'))draw(pe);
+  }catch(e){const l=document.getElementById('fp-loading');if(l)l.textContent='Portal activity unavailable right now.';}
+}
+(function(){
+  const base=famListHTML;
+  famListHTML=function(){
+    let h=base.apply(this,arguments);
+    // Rows open the quick view (Edit family is one tap away inside it)
+    h=h.replace(/onclick="famOpenId='([^']+)';renderFamilies\(\)"/g,'onclick="famPanel(\'$1\')"');
+    const t=famInviteTargets();const n=t.notInvited.length+t.noAccess.length;const d=famDuplicates().length;
+    const bar=`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+      ${n?`<button class="btn primary" onclick="famInvitePanel()">✉ Invite to portal <span style="opacity:.8;font-weight:500;">· ${t.notInvited.length} ready${t.noAccess.length?' · '+t.noAccess.length+' without access':''}</span></button>`:''}
+      ${d?`<button class="btn" onclick="famDupPanel()" style="border-color:var(--amber);color:var(--amber);">⚠ ${d} possible duplicate famil${d!==1?'ies':'y'}</button>`:''}
+    </div>`;
+    return (n||d?bar:'')+h;
+  };
+})();
+</script>
 </html>
