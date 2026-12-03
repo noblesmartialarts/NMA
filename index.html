@@ -5959,12 +5959,20 @@ function showBulkEmailModal(students){
     document.body.appendChild(modal);
   }
   const t=getAllTemplates().find(x=>x.id==='missed_reg');
-  const byEmail={};_bulkGroups=[];
+  // One email per family: siblings are grouped by their family record (or a shared email when
+  // there's no family record), and it goes to every family contact set to get emails.
+  const byKey={};_bulkGroups=[];
   students.forEach(s=>{
-    const em=String(s.email||'').trim().toLowerCase();
-    if(!em){_bulkGroups.push({email:'',kids:[s]});return;}
-    if(!byEmail[em]){byEmail[em]={email:s.email.trim(),kids:[]};_bulkGroups.push(byEmail[em]);}
-    byEmail[em].kids.push(s);
+    const f=typeof famOf==='function'?famOf(s):null;
+    const key=f?'f:'+f.id:'e:'+String(s.email||'').trim().toLowerCase();
+    if(key==='e:'){_bulkGroups.push({email:'',kids:[s]});return;}
+    if(!byKey[key]){byKey[key]={email:'',kids:[]};_bulkGroups.push(byKey[key]);}
+    byKey[key].kids.push(s);
+  });
+  _bulkGroups.forEach(g=>{
+    const ems=typeof famEmailTargets==='function'?famEmailTargets(g.kids).map(t=>t.email):[];
+    if(!ems.length)g.kids.forEach(k=>{if(k.email)ems.push(k.email.trim());});
+    g.email=[...new Map(ems.map(e=>[e.toLowerCase(),e])).values()].join(', ');
   });
   const names=k=>k.length>1?k.slice(0,-1).map(x=>x.first).join(', ')+' & '+k[k.length-1].first:k[0].first;
   _bulkGroups.forEach((g,i)=>{g.i=i;g.subject=t?t.subject(Object.assign({},g.kids[0],{first:names(g.kids)})):names(g.kids)+' — NMA Registration';g.status='';});
