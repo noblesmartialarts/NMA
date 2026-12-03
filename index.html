@@ -506,6 +506,10 @@ body.dark-mode .ux-pill.info{color:#a5a3ff}
 .att-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:-4px 0 12px}
 .att-dirty{font-size:12px;font-weight:700;color:var(--amber)}
 .att-card .att-tag{font-size:10.5px;font-weight:700;color:var(--amber);margin-top:2px}
+.rr-av{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;font-weight:700;font-size:12px;flex:0 0 auto}
+.rr-plus{padding:2px 7px!important;font-size:11px!important;min-height:0!important}
+.rr-plus[disabled]{opacity:.35}
+#roster-tbody td{vertical-align:middle}
 .att-dates-btn{display:none}
 .att-dirty .btn{margin-left:6px}
 .att-offline{background:rgba(217,119,6,.1);border:1px solid rgba(217,119,6,.35);color:var(--amber);border-radius:10px;padding:8px 12px;font-size:12px;font-weight:600;margin-bottom:12px}
@@ -522,6 +526,18 @@ body.dark-mode .ux-pill.info{color:#a5a3ff}
   #att-schedule-bar{display:none}
   body.att-show-dates #att-schedule-bar{display:block}
   .att-dates-btn{display:inline-flex}
+  /* Roster rows become cards */
+  #page-roster thead{display:none}
+  #page-roster tr.rr{display:grid;grid-template-columns:24px minmax(0,1fr) auto;grid-template-areas:"chk name act" "chk belt belt" "chk stripes stripes" "chk status status";gap:6px 10px;padding:12px 12px;border-bottom:1px solid var(--border)}
+  #page-roster tr.rr td{display:block;padding:0;border:none}
+  #page-roster .rc-chk{grid-area:chk;padding-top:8px!important}
+  #page-roster .rc-name{grid-area:name}
+  #page-roster .rc-act{grid-area:act}
+  #page-roster .rc-belt{grid-area:belt;display:flex!important;align-items:center;gap:8px}
+  #page-roster .rc-belt div{margin:0!important}
+  #page-roster .rc-stripes{grid-area:stripes}
+  #page-roster .rc-status{grid-area:status}
+  #page-roster .rc-age,#page-roster .rc-att{display:none!important}
   #att-tools{position:sticky;top:calc(env(safe-area-inset-top) + 56px);z-index:20;background:var(--paper);padding:8px 0;margin:0 0 8px}
 }
 </style>
@@ -922,7 +938,7 @@ body.dark-mode .ux-pill.info{color:#a5a3ff}
 <div id="page-roster" class="page">
   <div id="roster-list-view">
     <div class="page-header" style="display:flex;align-items:flex-start;justify-content:space-between;flex-wrap:wrap;gap:10px;">
-      <div><div class="page-title">Student Roster</div><div class="page-subtitle">Click a name to view full profile</div></div>
+      <div><div class="page-title">Student Roster</div><div class="page-subtitle">Click a student for a quick view · ⋯ for every action</div></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         <input type="file" id="roster-file-input" accept=".xls,.xlsx,.csv" style="display:none;" multiple onchange="importRosterFile(this)">
         <button class="btn" onclick="document.getElementById('roster-file-input').click()">📥 Import Roster</button>
@@ -19119,5 +19135,174 @@ function attRenderExtras(){
   window.addEventListener('online',()=>{const o=document.getElementById('att-offline');if(o)o.style.display='none';});
   window.addEventListener('offline',()=>{const o=document.getElementById('att-offline');if(o)o.style.display='';});
 })();
+</script>
+<script>
+// ══════════════════════════════════════════════════════
+// ROSTER (Dec 2026): saved views, age, one promote chip + "⋯" menu per row,
+// quick stripe, and a student side panel. Filters, sorting, bulk select,
+// export and the full profile page work as before.
+// ══════════════════════════════════════════════════════
+const ROSTER_VIEWS=[
+  ['all','All'],
+  ['ready','Test-ready'],
+  ['unreg','Not registered'],
+  ['risk','At-risk'],
+  ['bday','Birthdays this month'],
+  ['new','New (60 days)'],
+  ['leaders','Leaders'],
+  ['nodob','No birthday on file']
+];
+let _rosterView=(()=>{try{return localStorage.getItem('nma_roster_view')||'all';}catch(e){return 'all';}})();
+function rosterAge(s){
+  const m=String(s.dob||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);if(!m)return null;
+  const t=new Date(localToday()+'T12:00:00');let a=t.getFullYear()-(+m[1]);
+  if(t.getMonth()+1<+m[2]||(t.getMonth()+1===+m[2]&&t.getDate()<+m[3]))a--;
+  return a>=0&&a<100?a:null;
+}
+function rosterViewMatch(s,v){
+  const today=localToday();
+  switch(v){
+    case 'ready':return stripeEligible(s);
+    case 'unreg':return s.status==='Active'&&s.registered!=='Yes'&&!s.omitFromReg;
+    case 'risk':try{return isAtRisk(s);}catch(e){return false;}
+    case 'bday':return !!s.dob&&s.dob.slice(5,7)===today.slice(5,7);
+    case 'new':return !!s.firstDate&&s.firstDate>=localDateOffset(-60);
+    case 'leaders':return !!(s.leader||s.jrInstructor);
+    case 'nodob':return !s.dob;
+    default:return true;
+  }
+}
+function setRosterView(v){_rosterView=v;try{localStorage.setItem('nma_roster_view',v);}catch(e){}renderRoster();}
+function rosterQuickStripe(id,ev){
+  if(ev)ev.stopPropagation();
+  const s=DB.students.find(x=>x.id===id);if(!s)return;
+  if(s.stripes>=maxStripes(s)){toast(s.first+' already has every stripe for this belt.');return;}
+  pushUndo&&pushUndo('Stripe for '+s.first);
+  adjustStripe(id,1);
+}
+function rosterMenu(btn,id){
+  const s=DB.students.find(x=>x.id===id);if(!s)return;
+  const promo=getPromotion(s);
+  const items=[
+    ['👤 Quick view',()=>rosterPanel(id)],
+    ['📄 Full profile',()=>openProfile(id)],
+    ['✏️ Edit details',()=>openEditStudent(id)],
+    ['➕ Add a stripe',()=>rosterQuickStripe(id)],
+    ['➖ Remove a stripe',()=>adjustStripe(id,-1)]
+  ];
+  if(promo)items.splice(2,0,['🥋 Promote to '+UX.esc(promo.belt),()=>promoteBelt(id)]);
+  items.push([s.status==='Active'?'⏸ Mark inactive':'▶ Mark active',()=>toggleStudentActive(id)]);
+  items.push(['🗑 Delete student',()=>deleteStudent(id),'danger']);
+  UX.menu(btn,items);
+}
+function rosterPanel(id){
+  const s=DB.students.find(x=>x.id===id);if(!s)return;
+  const promo=getPromotion(s);const age=rosterAge(s);
+  let nb=null;try{nb=bdayNext(s);}catch(e){}
+  const att=Object.keys(DB.attendance||{}).sort().reverse().filter(d=>DB.attendance[d]&&DB.attendance[d][id]).slice(0,8);
+  const present=att.filter(d=>DB.attendance[d][id]==='present').length;
+  const why=(()=>{try{return isAtRisk(s)?radarReasons(s).map(r=>r.text).join(' · '):'';}catch(e){return '';}})();
+  const reg=s.registered==='Yes'?(s.paidVenmo?'<span class="ux-pill info">Registered · Venmo</span>':'<span class="ux-pill ok">Registered</span>'):s.omitFromReg?'<span class="ux-pill info">Comp</span>':'<span class="ux-pill warn">Not registered</span>';
+  const contact=(name,email,phone)=>name||email||phone?`<div class="ux-row" style="cursor:default;"><div class="ic">👪</div><div class="tx"><div class="tt">${UX.esc(name||'Parent')}</div><div class="ts">${email?`<a href="mailto:${UX.esc(email)}">${UX.esc(email)}</a>`:''}${email&&phone?' · ':''}${phone?`<a href="tel:${UX.esc(String(phone).replace(/[^\d+]/g,''))}">${UX.esc(phone)}</a>`:''}</div></div></div>`:'';
+  const hist=(s.history||[]).slice().reverse().filter(h=>h.type!=='class').slice(0,6);
+  const html=`
+    <div style="display:flex;gap:14px;align-items:center;margin:10px 0 14px;">
+      <div style="width:56px;height:56px;border-radius:16px;display:grid;place-items:center;font-weight:700;font-size:18px;${beltStyle(s.belt)}">${UX.esc(initials(s))}</div>
+      <div><div style="font-family:var(--font-display);font-size:20px;font-weight:700;">${UX.esc(s.first+' '+s.last)}</div>
+      <div style="font-size:13px;color:var(--ink-muted);">${UX.esc(s.group)}${age!=null?' · '+age+' years old':''}${s.status!=='Active'?' · Inactive':''}</div></div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;"><span class="belt-pill" style="${beltStyle(s.belt)}">${UX.esc(s.belt)}</span>${reg}${stripeEligible(s)?'<span class="ux-pill ok">Test-ready</span>':''}${why?'<span class="ux-pill bad">At-risk</span>':''}${s.leader||s.jrInstructor?'<span class="ux-pill info">Leader</span>':''}</div>
+    ${why?`<div style="font-size:12px;color:var(--red);margin:-6px 0 12px;">${UX.esc(why)}</div>`:''}
+    <div class="ux-tiles" style="grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;">
+      <div class="ux-tile" style="cursor:default;padding:10px 12px;"><div class="l">Stripes</div><div class="v" style="font-size:20px;">${s.stripes||0}<small> / ${maxStripes(s)}</small></div></div>
+      <div class="ux-tile" style="cursor:default;padding:10px 12px;"><div class="l">Last 8 classes</div><div class="v" style="font-size:20px;">${att.length?present+'<small> / '+att.length+'</small>':'—'}</div></div>
+      <div class="ux-tile" style="cursor:default;padding:10px 12px;"><div class="l">Birthday</div><div class="v" style="font-size:15px;margin-top:8px;">${nb?new Date(nb.date+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'})+' <small>(turns '+nb.turns+')</small>':'<small>Not on file</small>'}</div></div>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 16px;">
+      ${promo?`<button class="btn small success" onclick="promoteBelt(${id});rosterPanel(${id})">🥋 Promote to ${UX.esc(promo.belt)}</button>`:''}
+      <button class="btn small" onclick="rosterQuickStripe(${id});rosterPanel(${id})">+1 stripe</button>
+      <button class="btn small" onclick="UX.closePanel();openEditStudent(${id})">✏️ Edit</button>
+      <button class="btn small primary" onclick="UX.closePanel();openProfile(${id})">Full profile →</button>
+    </div>
+    <div class="ux-card-t" style="margin:6px 0;">Family</div>
+    ${contact(s.parent,s.email,s.phone)}${contact(s.parent2,s.email2,s.phone2)}
+    ${!(s.parent||s.email||s.phone||s.parent2||s.email2||s.phone2)?'<div class="ts" style="font-size:12px;color:var(--ink-muted);">No contact details on file.</div>':''}
+    <div class="ux-card-t" style="margin:16px 0 6px;">Recent activity</div>
+    ${hist.length?hist.map(h=>`<div style="display:flex;gap:10px;padding:7px 0;border-top:1px solid var(--border);font-size:12px;"><div style="width:74px;color:var(--ink-muted);flex:0 0 auto;">${h.date?new Date(h.date+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}):''}</div><div>${UX.esc(h.note||h.type)}</div></div>`).join(''):'<div style="font-size:12px;color:var(--ink-muted);">Nothing yet.</div>'}`;
+  UX.panel('Student',html);
+}
+function renderRosterViews(){
+  let bar=document.getElementById('roster-views');
+  if(!bar){
+    const wrap=document.querySelector('#roster-list-view .table-wrap');if(!wrap)return;
+    bar=document.createElement('div');bar.id='roster-views';bar.className='att-chips';bar.style.marginBottom='4px';
+    wrap.parentNode.insertBefore(bar,wrap);
+  }
+  const base=DB.students.filter(s=>{const st=(document.getElementById('roster-status')||{}).value;return !st||s.status===st;});
+  bar.innerHTML=ROSTER_VIEWS.map(([k,l])=>{const n=k==='all'?base.length:base.filter(s=>rosterViewMatch(s,k)).length;
+    if(k!=='all'&&k!==_rosterView&&!n)return '';
+    return `<button class="att-chip${_rosterView===k?' on':''}" onclick="setRosterView('${k}')">${l}<small>${n} student${n!==1?'s':''}</small></button>`;}).join('');
+}
+renderRoster=function(){
+  const curSt=(document.getElementById('roster-status')||{}).value||'';
+  ['active','all','inactive'].forEach(k=>{const btn=document.getElementById('rst-btn-'+k);if(!btn)return;
+    const on=(k==='active'&&curSt==='Active')||(k==='all'&&curSt==='')||(k==='inactive'&&curSt==='Inactive');
+    btn.style.background=on?'var(--ink)':'var(--surface)';btn.style.color=on?'#fff':'var(--ink)';});
+  $('roster-list-view').style.display='block';$('profile-view').style.display='none';
+  renderRosterViews();
+  const q=($('roster-search').value||'').toLowerCase().trim();
+  const grp=$('roster-group').value;
+  const regOnly=$('roster-reg-toggle').checked;
+  let list=DB.students.filter(s=>{
+    if(q&&!(`${s.first} ${s.last} ${s.parent||''} ${s.parent2||''} ${s.email||''}`).toLowerCase().includes(q))return false;
+    if(grp&&s.group!==grp)return false;
+    if(curSt&&s.status!==curSt)return false;
+    if(regOnly&&s.registered!=='Yes')return false;
+    return rosterViewMatch(s,_rosterView);
+  });
+  const beltOrder=Object.values(BELT_PATHS).flat();
+  list.sort((a,b)=>{
+    if(sortCol==='name')return sortDir*`${a.last}${a.first}`.localeCompare(`${b.last}${b.first}`);
+    if(sortCol==='group')return sortDir*a.group.localeCompare(b.group);
+    if(sortCol==='belt')return sortDir*(beltOrder.indexOf(a.belt)-beltOrder.indexOf(b.belt));
+    if(sortCol==='registered')return sortDir*(a.registered||'No').localeCompare(b.registered||'No');
+    if(sortCol==='age')return sortDir*((rosterAge(a)??99)-(rosterAge(b)??99));
+    return 0;
+  });
+  const thead=document.querySelector('#roster-tbody')?.parentNode.querySelector('thead');
+  if(thead&&!thead.dataset.v2){thead.dataset.v2='1';thead.innerHTML=`<tr><th style="width:28px;"></th>
+    <th class="sortable" data-col="name" onclick="sortBy('name')">Student</th>
+    <th class="sortable" data-col="age" onclick="sortBy('age')">Age</th>
+    <th class="sortable" data-col="belt" onclick="sortBy('belt')">Class &amp; belt</th>
+    <th>Stripes</th><th>Attendance</th>
+    <th class="sortable" data-col="registered" onclick="sortBy('registered')">Status</th>
+    <th style="text-align:right;"></th></tr>`;}
+  const tbody=$('roster-tbody');
+  if(!list.length){tbody.innerHTML='<tr><td colspan="8">'+UX.empty('🔎','No students match','Try another view or clear the search.','Show all',"document.getElementById('roster-search').value='';setRosterView('all')")+'</td></tr>';return;}
+  tbody.innerHTML=list.map(s=>{
+    const promo=getPromotion(s);const age=rosterAge(s);
+    const pills=[];
+    if(s.registered==='Yes')pills.push(s.paidVenmo?'<span class="ux-pill info">Venmo</span>':'<span class="ux-pill ok">Registered</span>');
+    else if(s.omitFromReg)pills.push('<span class="ux-pill info">Comp</span>');
+    else if(s.status==='Active')pills.push('<span class="ux-pill warn">Not registered</span>');
+    let risk=false;try{risk=isAtRisk(s);}catch(e){}
+    if(risk)pills.push('<span class="ux-pill bad">At-risk</span>');
+    if(stripeEligible(s))pills.push('<span class="ux-pill ok">Test-ready</span>');
+    if(s.leader||s.jrInstructor)pills.push('<span class="ux-pill info">Leader</span>');
+    if(s.status!=='Active')pills.push('<span class="ux-pill">Inactive</span>');
+    let bd='';try{const n=bdayNext(s);if(n&&n.date<=localDateOffset(7))bd=' <span title="Birthday '+new Date(n.date+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'})+'">🎂</span>';}catch(e){}
+    const full=s.stripes>=maxStripes(s);
+    return `<tr class="rr" onclick="if(!event.target.closest('button,input,a,.att-sum'))rosterPanel(${s.id})" style="cursor:pointer;">
+      <td class="rc-chk" style="width:28px;"><input type="checkbox" class="student-row-check" data-id="${s.id}" onchange="toggleStudentRowSelect(${s.id})" style="accent-color:var(--brand);cursor:pointer;" ${_selectedStudentIds.has(s.id)?'checked':''}></td>
+      <td class="rc-name"><div style="display:flex;align-items:center;gap:10px;"><div class="rr-av" style="${beltStyle(s.belt)}">${UX.esc(initials(s))}</div><div style="min-width:0;"><div style="font-weight:600;">${UX.esc(s.first+' '+s.last)}${bd}</div><div style="font-size:11.5px;color:var(--ink-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px;">${UX.esc(s.parent||s.parent2||'')}</div></div></div></td>
+      <td class="rc-age" style="font-variant-numeric:tabular-nums;color:var(--ink-muted);">${age!=null?age:'—'}</td>
+      <td class="rc-belt"><span class="belt-pill" style="${beltStyle(s.belt)}">${UX.esc(s.belt)}</span><div style="font-size:11.5px;color:var(--ink-muted);margin-top:3px;">${UX.esc(s.group)}</div></td>
+      <td class="rc-stripes"><div style="display:flex;align-items:center;gap:6px;">${stripeDots(s.stripes,maxStripes(s))}<button class="btn small ghost rr-plus" title="${full?'All stripes earned':'Add a stripe'}" ${full?'disabled':''} onclick="rosterQuickStripe(${s.id},event)">+1</button></div></td>
+      <td class="rc-att"><span class="att-sum">${attSummaryBadge(s.id)}</span></td>
+      <td class="rc-status"><div style="display:flex;flex-wrap:wrap;gap:4px;">${pills.join('')}</div></td>
+      <td class="rc-act" style="text-align:right;white-space:nowrap;">${promo?`<button class="btn small success" onclick="event.stopPropagation();promoteBelt(${s.id})" title="Promote to ${UX.esc(promo.belt)}">→ ${UX.esc(promo.belt)}</button> `:''}<button class="ux-dots" aria-label="More" onclick="event.stopPropagation();rosterMenu(this,${s.id})">⋯</button></td>
+    </tr>`;
+  }).join('');
+};
 </script>
 </html>
