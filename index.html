@@ -19955,10 +19955,16 @@ function plSafetySnapshot(){
 // Holiday Shop, with no deadline: families can change or cancel for 24 hours.
 // While the Holiday Shop is open for a family, that's the one they see.
 // ══════════════════════════════════════════════════════
+// Sizes from Century's charts; "Not sure" lets Sensei size the student at class.
+const GS_NOTSURE='Not sure — Sensei will size';
+const GS_SZ={
+  headgear:{k:'headgearSize',label:'Headgear size',choices:['Child (under 20")','Youth (20–21")','Adult S (21–22")','Adult M/L (22–23")','Adult XL (23–24")',GS_NOTSURE]},
+  gloves:{k:'glovesSize',label:'Gloves size',choices:['6 oz (younger kids)','8 oz (older kids)',GS_NOTSURE]},
+  shins:{k:'shinsSize',label:'Shin guard size',choices:['Child','Small','Medium','Large','X-Large',GS_NOTSURE]}};
 const GS_GEAR_OPTS=[
-  {k:'headgear',label:'Headgear color',choices:HS_HEADGEAR},
-  {k:'gloves',label:'Gloves color',choices:['Red/Black','Black/Green']},
-  {k:'shins',label:'Shin guard color',choices:['Black','Red','Blue','White']},
+  {k:'headgear',label:'Headgear color',choices:HS_HEADGEAR},GS_SZ.headgear,
+  {k:'gloves',label:'Gloves color',choices:['Red/Black','Black/Green']},GS_SZ.gloves,
+  {k:'shins',label:'Shin guard color',choices:['Black','Red','Blue','White']},GS_SZ.shins,
   {k:'mouth',label:'Mouthpiece color',choices:HS_MOUTH},
   {k:'case',label:'Mouthpiece case color',choices:HS_CASE}];
 const GS_UNI={k:'uni',label:'Uniform size',choices:HS_UNI_SIZES};
@@ -19970,7 +19976,7 @@ function gsPkg(id,name,price,detail,opts,group,badge){return {id,cat:'packages',
 const GEAR_SHOP_BASE={
   id:'gear-shop',title:'NMA Gear Shop',deadline:'',pickup:'at class once it arrives',
   intro:'Purple Belt packages, weapons, sparring gear and training equipment — order any time.',
-  sizingNote:'Sensei Brandon picks the right size for gear, uniforms and weapons — you just choose colors.',
+  sizingNote:'Choose colors and sizes for sparring gear and uniforms. Not sure of a size? Pick “Not sure” and Sensei Brandon will size your student at class. Sensei picks weapon lengths.',
   cats:[{id:'packages',label:'Purple Belt Packages',icon:'🟣',note:'Everything your student needs at Purple Belt. Pick the package, then choose colors.'},
         {id:'weapons',label:'Weapons',icon:'🥢'},
         {id:'sparring',label:'Sparring Gear',icon:'🥊',note:'Replace a single piece or upgrade. Upgrades aren\'t in the standard set but are approved for class.'},
@@ -19990,7 +19996,11 @@ const GEAR_SHOP_BASE={
 };
 // Sparring gear and train-at-home items come straight from the Holiday Shop list (same products and photos).
 HOLIDAY_SHOP.items.filter(i=>i.cat==='sparring'||i.cat==='home').forEach(i=>{
-  const c=Object.assign({},i);delete c.deal;delete c.badge;GEAR_SHOP_BASE.items.push(c);
+  const c=Object.assign({},i);delete c.deal;delete c.badge;
+  // The standard-set pieces get a size choice in the Gear Shop (the Holiday Shop list is left as families saw it).
+  const sz={'student-headgear':GS_SZ.headgear,'brave-gloves':GS_SZ.gloves,'cloth-shins':GS_SZ.shins}[i.id];
+  if(sz)c.opts=(i.opts||[]).concat([sz]);
+  GEAR_SHOP_BASE.items.push(c);
 });
 function gearShopCfg(){
   const c=portalCfg();
