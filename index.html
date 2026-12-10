@@ -15421,6 +15421,8 @@ function owesTestFee(s,ev){
   if(!s||s.status!=='Active')return false;
   if(typeof canPromoteAtEvent==='function'&&!canPromoteAtEvent(s,ev))return false;
   // Portal families: no fee until the letter is released (2nd stripe + Sensei's OK).
+  // .5 ranks (Red.5, Red II.5) need no letter and no test fee.
+  const promo=getPromotion(s);if(promo&&NO_LETTER_RANKS.has(promo.belt))return false;
   if(portalHandlesLetter(s)&&!portalLetterReleased(s))return false;
   if(typeof beltTestEligible==='function'&&beltTestEligible(s))return true;
   if(ev.date>=localToday()&&ev.date<=localDateOffset(60)&&typeof letterEligible==='function'&&letterEligible(s)&&!missingFromRoster(s)){
@@ -15439,8 +15441,15 @@ function pmOpenItems(){
   });
   // Registration paid straight to NMA (e.g. after a missed-registration email). Prices vary,
   // so the amount is "whatever's left" of the payment once other ticked items are covered.
-  DB.students.filter(s=>s.status==='Active'&&s.registered!=='Yes'&&!s.omitFromReg).forEach(s=>{
-    items.push({key:'r'+s.id,kind:'reg',studentId:s.id,flex:true,amount:0,date:localToday(),student:s,label:s.first+' '+s.last+' — '+(DB.scoreboard&&DB.scoreboard.label||'this month')+' registration',names:[s.parent,s.parent2].concat(typeof famOf==='function'&&famOf(s)?famOf(s).contacts.map(c=>c.name):[]).filter(Boolean)});
+  // Also offered: students marked registered by hand (e.g. the Venmo button on Revenue) with no
+  // payment on file for this session and not on this session's Town roster import.
+  const sbLabel=DB.scoreboard&&DB.scoreboard.label||'';
+  const sbAnchor=DB.scoreboard&&DB.scoreboard.start?pmShift(DB.scoreboard.start,-21):localDateOffset(-21);
+  const rosterRegThisSession=s=>(s.history||[]).some(h=>h.type==='reg'&&/^Auto-registered via roster import/.test(h.note||'')&&(h.date||'')>=sbAnchor);
+  const regPaidThisSession=s=>!!(s.regPayment&&s.regPayment.session===sbLabel);
+  DB.students.filter(s=>s.status==='Active'&&!s.omitFromReg&&(s.registered!=='Yes'||(!regPaidThisSession(s)&&!rosterRegThisSession(s)))).forEach(s=>{
+    const already=s.registered==='Yes';
+    items.push({key:'r'+s.id,kind:'reg',studentId:s.id,flex:true,amount:0,date:localToday(),student:s,label:s.first+' '+s.last+' — '+(sbLabel||'this month')+' registration'+(already?' (marked registered, no payment logged)':''),names:[s.parent,s.parent2].concat(typeof famOf==='function'&&famOf(s)?famOf(s).contacts.map(c=>c.name):[]).filter(Boolean)});
   });
   (DB.apparelOrders||[]).forEach(o=>{
     const amt=+o.total||0;if(o.paid||amt<=0)return;
@@ -15454,7 +15463,9 @@ function pmOpenItems(){
     const who=new Set();
     DB.students.filter(s=>s.status==='Active').forEach(s=>{
       if(owesTestFee(s,ev))who.add(s);
-      if(att[s.id]==='present'&&typeof promotedAtEvent==='function'&&promotedAtEvent(s.id,ev))who.add(s);
+      // After the test: promoted students owe the fee — except .5 ranks, which have none.
+      const pr=(DB.promotions||[]).find(p=>p.studentId===s.id&&(p.eventId===ev.id||(p.eventId==null&&p.date>=ev.date)));
+      if(att[s.id]==='present'&&pr&&!NO_LETTER_RANKS.has(pr.toBelt))who.add(s);
     });
     who.forEach(s=>{
       if((DB.testFees||[]).some(f=>f.eventId===ev.id&&f.studentId===s.id&&f.paid))return;
@@ -17943,13 +17954,17 @@ function portalCoversLetter(s){
 }
 // Manual fallback when automatic letter emails are off: a short portal link email from the Letters tab.
 async function portalLetterNotices(list,ev){
+  let sent=0;
   for(const s of list){
+    if(s.portalLetterNoticeFor===ev.id)continue; // already emailed for this test (Letters board or Email letters)
     const f=famOf(s);if(!f)continue;
     const to=(f.contacts||[]).filter(c=>c.portal&&famNormEmail(c.email)&&(!c.students||!c.students.length||c.students.includes(s.id))).map(c=>c.email);
     if(!to.length)continue;
     const body='Hi there,\n\nCongratulations! '+s.first+' is testing for '+((getPromotion(s)||{}).belt||'their next rank')+' on '+fmtFull(ev.date)+'.\n\n'+s.first+'\'s Intent to Promote letter is ready in your family portal. Please fill it out and pay the $'+(+ev.fee||10)+' belt testing fee (Venmo preferred) there:\nhttps://noblesmartialarts.com/family\n\nPlease complete it by '+s.first+'\'s belt test class. Any questions — just reply here.\n\n— Sensei Brandon\nNoble\'s Martial Arts';
-    await sendGmailMessage(to.join(', '),'Noble\'s Martial Arts — '+s.first+'\'s Intent to Promote letter is ready',body);
+    const ok=await sendGmailMessage(to.join(', '),'Noble\'s Martial Arts — '+s.first+'\'s Intent to Promote letter is ready',body);
+    if(ok!==false){s.portalLetterNoticeFor=ev.id;addHistory(s,'email','Intent letter link emailed (portal)');sent++;}
   }
+  return sent;
 }
 
 // ── Guardian access & invites ──
@@ -19786,14 +19801,24 @@ function lbCards(ev){
     return {s,col,portal,rel,opened,days,feePaid:fee(s),fee:+ev.fee||0,unreg:typeof missingFromRoster==='function'&&missingFromRoster(s),promo:getPromotion(s)};
   });
 }
-function lbRelease(ids){
+async function lbRelease(ids){
   const list=ids.map(id=>DB.students.find(s=>s.id===id)).filter(s=>s&&portalLetterStripesMet(s));
   if(!list.length)return;
-  if(list.length>1&&!confirm('Release '+list.length+' letters to the family portal? Each family gets the usual "letter is ready" email.'))return;
+  const auto=portalCfg().notifyLetters!==false;
+  const how=auto?'Each family gets the usual "letter is ready" email automatically.':'Automatic letter emails are off, so the CRM will email each family a portal link from your Gmail.';
+  if(list.length>1&&!confirm('Release '+list.length+' letters to the family portal? '+how))return;
   const now=new Date().toISOString();
   list.forEach(s=>{s.portalLetterRelease=true;s.portalLetterReleasedAt=now;if(s.intentLetterOverride===false)s.intentLetterOverride=null;addHistory(s,'note','Intent letter + test fee released to the family portal');});
   save();toast('Released '+list.length+' letter'+(list.length!==1?'s':'')+' to the portal.');
   if($('letters-content'))generateLetters();else renderLettersBoard();
+  // With automatic emails off, nobody would hear about the letter — send the portal-link email instead.
+  const ev=lbEvent();
+  if(!auto&&ev){
+    if(!gmailToken&&typeof gmailRefresh==='function')await gmailRefresh(true);
+    if(!gmailToken){alert('Letters are released, but Gmail isn\'t connected, so families weren\'t emailed. Connect Gmail (Emails page), then use Nudge on each card — or turn automatic letter emails back on (Families → Family portal).');return;}
+    const n=await portalLetterNotices(list,ev);save();
+    toast('Emailed '+n+' famil'+(n===1?'y':'ies')+' a link to the letter.');
+  }
 }
 async function lbNudge(id){
   const s=DB.students.find(x=>x.id===id);const ev=lbEvent();if(!s||!ev)return;
