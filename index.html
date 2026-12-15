@@ -19834,6 +19834,23 @@ async function lbRelease(ids){
     toast('Emailed '+n+' famil'+(n===1?'y':'ies')+' a link to the letter.');
   }
 }
+// Resend the portal's "letter is ready" email (server Gmail), one card or every waiting card.
+async function lbResend(ids){
+  const list=ids.map(id=>DB.students.find(s=>s.id===id)).filter(s=>s&&s.familyId&&s.portalLetterRelease===true);
+  if(!list.length){toast('Nothing to resend.');return;}
+  const msg=list.length===1?'Resend the "letter is ready" email to '+list[0].first+'\'s family?':'Resend the "letter is ready" email to '+list.length+' families?';
+  if(!confirm(msg))return;
+  try{
+    if(typeof portalPublish==='function')await portalPublish(); // make sure the portal has the latest letters
+    const r=await portalCall('staff-resend-intent',{items:list.map(s=>({familyId:s.familyId,studentId:String(s.id)}))});
+    const now=new Date().toISOString();let ok=0;const miss=[];
+    (r.results||[]).forEach(x=>{const s=list.find(y=>String(y.id)===x.studentId);if(!s)return;
+      if(x.sent){ok++;s.letterResentAt=now;addHistory(s,'email','Resent: Intent to Promote letter is ready email');}else miss.push(s.first);});
+    if(ok)save();
+    toast('Resent to '+ok+' famil'+(ok===1?'y':'ies')+'.'+(miss.length?' Not sent: '+miss.join(', ')+' (letter not open in the portal yet, or no portal guardian).':''));
+    renderLettersBoard();
+  }catch(e){alert('Couldn\'t resend: '+e.message);}
+}
 async function lbNudge(id){
   const s=DB.students.find(x=>x.id===id);const ev=lbEvent();if(!s||!ev)return;
   const f=famOf(s);const to=f?(f.contacts||[]).filter(c=>c.portal&&c.email).map(c=>c.email):[];
@@ -19866,21 +19883,23 @@ function renderLettersBoard(){
     if(c.col==='waiting'){
       if(c.opened)tags.push('<span class="ux-pill ok">Opened</span>');
       else if(_lbStat&&c.days!=null)tags.push('<span class="ux-pill warn">Not opened · '+c.days+'d</span>');
+      if(c.s.letterResentAt)tags.push('<span class="ux-pill">Resent '+new Date(c.s.letterResentAt).toLocaleDateString('en-US',{month:'short',day:'numeric'})+'</span>');
       if(c.s.letterNudgedAt)tags.push('<span class="ux-pill">Nudged '+new Date(c.s.letterNudgedAt).toLocaleDateString('en-US',{month:'short',day:'numeric'})+'</span>');
     }
     if(c.fee&&(c.col==='waiting'||c.col==='returned'||c.col==='paper'))tags.push(c.feePaid?'<span class="ux-pill ok">Fee paid</span>':'<span class="ux-pill bad">Fee due</span>');
     if(c.unreg)tags.push('<span class="ux-pill warn">Not registered</span>');
     const act=c.col==='ready'?`<button class="btn small primary" onclick="lbRelease([${c.s.id}])">Release</button>`
-      :c.col==='waiting'&&!c.opened&&(c.days==null||c.days>=3)?`<button class="btn small" onclick="lbNudge(${c.s.id})">✉ Nudge</button>`:'';
+      :c.col==='waiting'?(!c.opened&&(c.days==null||c.days>=3)?`<button class="btn small" onclick="lbNudge(${c.s.id})">✉ Nudge</button> `:'')+`<button class="btn small" onclick="lbResend([${c.s.id}])">↻ Resend</button>`:'';
     return `<div class="lb-card"><div style="display:flex;gap:8px;align-items:center;"><div class="rr-av" style="${beltStyle(c.s.belt)}">${UX.esc(initials(c.s))}</div><div style="min-width:0;flex:1;"><div style="font-weight:600;font-size:13px;">${UX.esc(c.s.first+' '+c.s.last)}</div><div style="font-size:11.5px;color:var(--ink-muted);">${UX.esc(c.s.belt)} → ${UX.esc(c.promo.belt)}</div></div></div>
       ${tags.length?'<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:8px;">'+tags.join('')+'</div>':''}${act?'<div style="margin-top:8px;">'+act+'</div>':''}</div>`;
   };
   const by={};cols.forEach(([k])=>by[k]=cards.filter(c=>c.col===k));
   const ready=by.ready.map(c=>c.s.id);
+  const waiting=by.waiting.map(c=>c.s.id);
   const total=cards.length,back=by.returned.length,feesDue=cards.filter(c=>c.fee&&!c.feePaid&&c.col!=='stripe'&&c.col!=='ready').length;
   el.innerHTML=`<div class="ux-hero" style="margin-top:4px;"><div><div class="hi" style="font-size:20px;">${UX.esc(ev.name||ev.type)} · ${new Date(ev.date+'T12:00:00').toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})}</div>
     <div class="sub">${back} of ${total} letters back · ${feesDue} fee${feesDue!==1?'s':''} still due${_lbStat?'':' · checking who has opened their letter…'}</div></div>
-    ${ready.length?`<button class="btn primary" onclick="lbRelease([${ready.join(',')}])">Release all ready (${ready.length})</button>`:''}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">${waiting.length?`<button class="btn" onclick="lbResend([${waiting.join(',')}])">↻ Resend all waiting (${waiting.length})</button>`:''}${ready.length?`<button class="btn primary" onclick="lbRelease([${ready.join(',')}])">Release all ready (${ready.length})</button>`:''}</div></div>
     <div class="lb-board">${cols.map(([k,t,sub])=>`<div class="lb-col"><div class="lb-col-h"><b>${t}</b><span>${by[k].length}</span></div><div class="lb-col-sub">${sub}</div>${by[k].map(card).join('')||'<div class="lb-empty">—</div>'}</div>`).join('')}</div>
     <div class="section-divider" style="margin-top:8px;"><span>Printable letters</span></div>`;
 }

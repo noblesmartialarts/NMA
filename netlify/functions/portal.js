@@ -800,6 +800,34 @@ async function staffOps(op, body, user) {
     return json(200, { guardians: g, log: l });
   }
 
+  // Resend the "letter is ready" email on demand (Promote letters board → Resend).
+  // Uses the published view, so it only sends for letters that are actually open in the portal.
+  if (op === 'staff-resend-intent') {
+    const items = (Array.isArray(body.items) ? body.items : []).slice(0, 100)
+      .map(x => ({ familyId: str(x && x.familyId, 80), studentId: str(x && x.studentId, 40) }))
+      .filter(x => x.familyId && x.studentId);
+    if (!items.length) return json(400, { error: 'bad_request' });
+    const fids = [...new Set(items.map(x => x.familyId))];
+    const views = await rows('portal_views?id=in.(' + fids.map(enc).join(',') + ')&select=id,data,notified');
+    const results = [];
+    for (const x of items) {
+      const v = views.find(r => r.id === x.familyId);
+      const st = v && v.data && (v.data.students || []).find(s => String(s.id) === x.studentId);
+      const it = st && st.intent;
+      if (!it || !it.open) { results.push({ studentId: x.studentId, sent: 0, reason: 'not_open' }); continue; }
+      const sent = await sendIntentNotice({ familyId: x.familyId, student: st, intent: it });
+      if (sent) {
+        const notified = Object.assign({}, v.notified || {});
+        notified['intent2:' + st.id + ':' + it.eventId] = now();
+        v.notified = notified;
+        await write('PATCH', 'portal_views?id=eq.' + enc(x.familyId), { notified }, 'return=minimal');
+        await log('resent_intent', user.email, x.familyId, null);
+      }
+      results.push({ studentId: x.studentId, sent, reason: sent ? '' : 'no_guardian_or_send_failed' });
+    }
+    return json(200, { ok: true, results, sent: results.filter(r => r.sent).length });
+  }
+
   return json(400, { error: 'Unknown request' });
 }
 
