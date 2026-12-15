@@ -95,7 +95,7 @@ function build(report, DB, ctx) {
     const perEvent = events.filter(e => e.type !== 'Stripe Test' && inRange(e.date, from, to)).map(e => {
       const p = promos.filter(x => x.eventId === e.id);
       const byGroup = {}; p.forEach(x => bump(byGroup, x.fromGroup || 'Unknown'));
-      const paid = (DB.testFees || []).filter(f => f.eventId === e.id && f.paid);
+      const paid = (DB.testFees || []).filter(f => f.eventId === e.id && f.paid && !f.comped);
       const mk = (DB.makeupTests || []).filter(m => m.eventId === e.id);
       return { event: e.name, date: e.date, type: e.type, fee: +e.fee || 0, promotions: p.length, promotionsByFromGroup: byGroup, feesPaidCount: paid.length, feesCollected: r2(paid.length * (+e.fee || 0)), makeupTests: mk.length, makeupsCompleted: mk.filter(m => m.resolved).length };
     });
@@ -109,7 +109,7 @@ function build(report, DB, ctx) {
     const add = (d, k, n) => { const m = ym(d); if (t[m]) t[m][k] = r2(t[m][k] + (+n || 0)); };
     (DB.monthHistory || []).forEach(h => { const st = h.students || []; const reg = st.filter(x => x.registered === 'Yes' && !x.paidVenmo && !x.omit).length; add(h.date, 'tuitionEstimate', reg * (+h.fee || 0)); });
     students.forEach(s => { if (s.regPayment && s.regPayment.amount) add(s.regPayment.date, 'directRegistration', s.regPayment.amount); });
-    (DB.testFees || []).forEach(f => { if (!f.paid) return; const e = evById(f.eventId); add(f.datePaid || (e && e.date), 'testFees', e ? e.fee : 0); });
+    (DB.testFees || []).forEach(f => { if (!f.paid || f.comped) return; const e = evById(f.eventId); add(f.datePaid || (e && e.date), 'testFees', e ? e.fee : 0); });
     (DB.gearOrders || []).forEach(o => { if (o.paid) add(o.paidDate || o.date, 'gearOrders', o.amount); });
     (DB.apparelOrders || []).forEach(o => { if (o.paid) add(o.paidDate || o.date, 'apparel', o.total); });
     (DB.merchSales || []).forEach(x => add(x.date, 'walkInSales', x.amount));

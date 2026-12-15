@@ -4767,7 +4767,7 @@ function renderTestEligibility(){
       <td>${stripeDots(stripeCount(s),maxStripes(s))}<div style="font-size:10px;color:var(--ink-faint);margin-top:2px;">${stripeCount(s)}/${maxStripes(s)}</div></td>
       <td><label class="checkbox-row" title="1+ stripe is auto-selected for Intent to Promote letters"><input type="checkbox" ${intent?'checked':''} onchange="setIntentLetterSelected(${s.id},this.checked)"><span class="badge ${intent?'badge-blue':'badge-gray'}">${intent?'Letter':'No letter'}</span></label>${portalReleaseCtl(s)}</td>
       <td><label class="checkbox-row" title="Full stripes are auto-selected for belt testing. Uncheck/check to override."><input type="checkbox" ${eligible?'checked':''} onchange="setBeltTestEligible(${s.id},this.checked)"><span class="badge ${eligible?'badge-green':'badge-gray'}">${eligible?'Test':'No test'}</span></label><div style="font-size:10px;color:var(--ink-faint);margin-top:2px;">${overrideLabel}</div></td>
-      <td><label class="checkbox-row"><input type="checkbox" ${paid?'checked':''} onchange="toggleFee(${evId},${s.id},this.checked)"><span>${paid?'Paid':'Unpaid'}</span></label></td>
+      <td>${feeRec&&feeRec.comped?`<span class="badge badge-blue">Comped</span> <a href="#" style="font-size:11px;" onclick="compFee(${evId},${s.id},false);return false;">Undo</a>`:`<label class="checkbox-row"><input type="checkbox" ${paid?'checked':''} onchange="toggleFee(${evId},${s.id},this.checked)"><span>${paid?'Paid':'Unpaid'}</span></label>${!paid&&ev.fee>0?`<a href="#" style="font-size:11px;" onclick="compFee(${evId},${s.id},true);return false;">Comp</a>`:''}`}</td>
       <td>${ev.fee>0?fmt$(ev.fee):'—'}</td></tr>`;
   }).join('');
 }
@@ -4797,9 +4797,24 @@ function toggleFee(evId,sid,paid){
   const s=DB.students.find(x=>x.id===sid);
   const beltTested=paid&&s?(getPromotion(s)?.belt||s.belt):null;
   const idx=DB.testFees.findIndex(f=>f.eventId===evId&&f.studentId===sid);
-  if(idx>=0){DB.testFees[idx].paid=paid;DB.testFees[idx].datePaid=paid?localToday():null;if(beltTested)DB.testFees[idx].belt=beltTested;}
+  if(idx>=0){DB.testFees[idx].paid=paid;DB.testFees[idx].datePaid=paid?localToday():null;delete DB.testFees[idx].comped;if(beltTested)DB.testFees[idx].belt=beltTested;}
   else DB.testFees.push({eventId:evId,studentId:sid,paid,datePaid:paid?localToday():null,belt:beltTested});
   save();renderRevenue();toast(paid?'Fee marked paid.':'Fee unmarked.');
+}
+// Comp (waive) a test fee: counts as settled (no "Fee due", no pay step in the portal) but adds $0 to revenue.
+function compFee(evId,sid,on){
+  const s=DB.students.find(x=>x.id===sid);if(!s)return;
+  const ev=DB.testEvents.find(e=>e.id===evId);
+  if(on&&!confirm('Comp '+s.first+'\'s $'+(+(ev&&ev.fee)||0)+' test fee? The family won\'t be asked to pay it.'))return;
+  let f=DB.testFees.find(x=>x.eventId===evId&&x.studentId===sid);
+  if(!f){f={eventId:evId,studentId:sid};DB.testFees.push(f);}
+  if(on){f.paid=true;f.comped=true;f.datePaid=null;f.belt=getPromotion(s)?.belt||s.belt;addHistory(s,'note','Test fee comped'+(ev?' ('+(ev.name||ev.type)+')':''));}
+  else{f.paid=false;delete f.comped;f.datePaid=null;addHistory(s,'note','Test fee comp removed'+(ev?' ('+(ev.name||ev.type)+')':''));}
+  save();
+  try{if($('test-eligibility-tbody'))renderTestEligibility();}catch(e){}
+  try{renderRevenue();}catch(e){}
+  try{if(currentPageIs('letters'))renderLettersBoard();}catch(e){}
+  toast(on?s.first+'\'s test fee comped.':'Comp removed — fee is due again.');
 }
 let _editingTestEventId=null;
 function openTestModal(){
@@ -4963,7 +4978,7 @@ function runMassPromo(){
 // ══════════════════════════════════════════════════════
 function renderRevenue(){
   renderScoreboard('rev-scoreboard-area');
-  const allFees=DB.testFees.filter(f=>f.paid);
+  const allFees=DB.testFees.filter(f=>f.paid&&!f.comped);
   const totalFees=allFees.reduce((sum,f)=>{const ev=DB.testEvents.find(e=>e.id===f.eventId);return sum+(ev?ev.fee:0);},0);
   const oCharged=DB.orders.reduce((a,o)=>a+(+o.charged||0),0);const oCost=DB.orders.reduce((a,o)=>a+(+o.cost||0),0);
   const active=DB.students.filter(s=>s.status==='Active');
@@ -17467,8 +17482,9 @@ function portalIntentFor(s,upcoming){
   const ev=upcoming.find(e=>isPromotionEvent(e)&&canPromoteAtEvent(s,e)&&(!bb||e.type==='Black Belt Test')&&e.date<=localDateOffset(60));
   if(!ev)return null;
   const received=(DB.parentFeedback||[]).some(p=>p.studentId===s.id&&p.eventId===ev.id);
-  const feePaid=(DB.testFees||[]).some(f=>f.eventId===ev.id&&f.studentId===s.id&&f.paid);
-  return {open:!received,status:received?'received':'open',eventId:ev.id,eventName:ev.name||ev.type,eventDate:ev.date,promotingTo:promo.belt,kind:bb?'bb':'standard',fee:+ev.fee||0,feePaid};
+  const feeRec=(DB.testFees||[]).find(f=>f.eventId===ev.id&&f.studentId===s.id);
+  const feePaid=!!(feeRec&&feeRec.paid),feeComped=!!(feeRec&&feeRec.comped);
+  return {open:!received,status:received?'received':'open',eventId:ev.id,eventName:ev.name||ev.type,eventDate:ev.date,promotingTo:promo.belt,kind:bb?'bb':'standard',fee:feeComped?0:(+ev.fee||0),feePaid,feeComped};
 }
 // RecDesk closes the Wednesday at 11:59 PM before the first class of the next month's session.
 // First class = first class date on the Attendance tab in that month (else the first Monday).
@@ -18750,7 +18766,7 @@ function renderBusiness(){
   const add=(k,d,v)=>{const i=months.indexOf(ym(d));if(i>=0)rev[k][i]+=(+v||0);};
   (DB.monthHistory||[]).forEach(h=>add('tuition',h.date,(h.students||[]).filter(x=>x.registered==='Yes'&&!x.paidVenmo&&!x.omit).length*(+h.fee||0)));
   DB.students.forEach(s=>{if(s.regPayment)add('direct',s.regPayment.date,s.regPayment.amount);});
-  (DB.testFees||[]).forEach(f=>{if(!f.paid)return;const e=DB.testEvents.find(x=>x.id===f.eventId);add('tests',f.datePaid||(e&&e.date),e?e.fee:0);});
+  (DB.testFees||[]).forEach(f=>{if(!f.paid||f.comped)return;const e=DB.testEvents.find(x=>x.id===f.eventId);add('tests',f.datePaid||(e&&e.date),e?e.fee:0);});
   (DB.gearOrders||[]).forEach(o=>{if(o.paid)add('gear',o.paidDate||o.date,o.amount);});
   (DB.apparelOrders||[]).forEach(o=>{if(o.paid)add('apparel',o.paidDate||o.date,o.total);});
   (DB.merchSales||[]).forEach(x=>add('sales',x.date,x.amount));
@@ -19800,6 +19816,7 @@ function lbEvent(){const v=parseInt(($('letter-event-sel')||{}).value)||null;ret
 function lbCards(ev){
   const returned=s=>(DB.parentFeedback||[]).some(p=>p.studentId===s.id&&p.eventId===ev.id);
   const fee=s=>(DB.testFees||[]).some(f=>f.eventId===ev.id&&f.studentId===s.id&&f.paid);
+  const comp=s=>(DB.testFees||[]).some(f=>f.eventId===ev.id&&f.studentId===s.id&&f.comped);
   return DB.students.filter(s=>s.status==='Active'&&getPromotion(s)&&letterEligible(s)&&(!isBlackBeltLetterCase(s)||ev.type==='Black Belt Test')).map(s=>{
     const portal=portalHandlesLetter(s);
     const rel=s.portalLetterRelease===true;
@@ -19812,7 +19829,7 @@ function lbCards(ev){
     const seen=lbFamilySeen(s);
     const opened=rel&&s.portalLetterReleasedAt&&seen&&seen>=s.portalLetterReleasedAt;
     const days=s.portalLetterReleasedAt?Math.floor((Date.now()-Date.parse(s.portalLetterReleasedAt))/86400000):null;
-    return {s,col,portal,rel,opened,days,feePaid:fee(s),fee:+ev.fee||0,unreg:typeof missingFromRoster==='function'&&missingFromRoster(s),promo:getPromotion(s)};
+    return {s,col,portal,rel,opened,days,feePaid:fee(s),comped:comp(s),fee:+ev.fee||0,unreg:typeof missingFromRoster==='function'&&missingFromRoster(s),promo:getPromotion(s)};
   });
 }
 async function lbRelease(ids){
@@ -19886,12 +19903,13 @@ function renderLettersBoard(){
       if(c.s.letterResentAt)tags.push('<span class="ux-pill">Resent '+new Date(c.s.letterResentAt).toLocaleDateString('en-US',{month:'short',day:'numeric'})+'</span>');
       if(c.s.letterNudgedAt)tags.push('<span class="ux-pill">Nudged '+new Date(c.s.letterNudgedAt).toLocaleDateString('en-US',{month:'short',day:'numeric'})+'</span>');
     }
-    if(c.fee&&(c.col==='waiting'||c.col==='returned'||c.col==='paper'))tags.push(c.feePaid?'<span class="ux-pill ok">Fee paid</span>':'<span class="ux-pill bad">Fee due</span>');
+    if(c.comped)tags.push('<span class="ux-pill">Fee comped</span>');
+    else if(c.fee&&(c.col==='waiting'||c.col==='returned'||c.col==='paper'))tags.push(c.feePaid?'<span class="ux-pill ok">Fee paid</span>':'<span class="ux-pill bad">Fee due</span>');
     if(c.unreg)tags.push('<span class="ux-pill warn">Not registered</span>');
     const act=c.col==='ready'?`<button class="btn small primary" onclick="lbRelease([${c.s.id}])">Release</button>`
       :c.col==='waiting'?(!c.opened&&(c.days==null||c.days>=3)?`<button class="btn small" onclick="lbNudge(${c.s.id})">✉ Nudge</button> `:'')+`<button class="btn small" onclick="lbResend([${c.s.id}])">↻ Resend</button>`:'';
     return `<div class="lb-card"><div style="display:flex;gap:8px;align-items:center;"><div class="rr-av" style="${beltStyle(c.s.belt)}">${UX.esc(initials(c.s))}</div><div style="min-width:0;flex:1;"><div style="font-weight:600;font-size:13px;">${UX.esc(c.s.first+' '+c.s.last)}</div><div style="font-size:11.5px;color:var(--ink-muted);">${UX.esc(c.s.belt)} → ${UX.esc(c.promo.belt)}</div></div></div>
-      ${tags.length?'<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:8px;">'+tags.join('')+'</div>':''}${act?'<div style="margin-top:8px;">'+act+'</div>':''}</div>`;
+      ${tags.length?'<div style="display:flex;flex-wrap:wrap;gap:4px;margin-top:8px;">'+tags.join('')+'</div>':''}${act?'<div style="margin-top:8px;">'+act+'</div>':''}${c.fee&&c.col!=='stripe'?`<div style="margin-top:6px;font-size:11.5px;">${c.comped?`<a href="#" onclick="compFee(${ev.id},${c.s.id},false);return false;">Undo comp</a>`:!c.feePaid?`<a href="#" onclick="compFee(${ev.id},${c.s.id},true);return false;">Comp fee</a>`:''}</div>`:''}</div>`;
   };
   const by={};cols.forEach(([k])=>by[k]=cards.filter(c=>c.col===k));
   const ready=by.ready.map(c=>c.s.id);
@@ -19957,7 +19975,7 @@ function plLedger(n){
     rev.direct[i]+=unlogged*(directRate||+h.fee||0);
     if(unlogged)(L_est[m]=(L_est[m]||0)+unlogged);
   });
-  (DB.testFees||[]).forEach(f=>{if(!f.paid)return;const e=DB.testEvents.find(x=>x.id===f.eventId);add('tests',f.datePaid||(e&&e.date),e?e.fee:0);});
+  (DB.testFees||[]).forEach(f=>{if(!f.paid||f.comped)return;const e=DB.testEvents.find(x=>x.id===f.eventId);add('tests',f.datePaid||(e&&e.date),e?e.fee:0);});
   (DB.gearOrders||[]).forEach(o=>{if(o.paid&&o.hsCancelled!=='cancelled')add('gear',o.paidDate||o.date,o.amount);});
   (DB.apparelOrders||[]).forEach(o=>{if(o.paid)add('apparel',o.paidDate||o.date,o.total);});
   (DB.merchSales||[]).forEach(x=>add('sales',x.date,x.amount));
